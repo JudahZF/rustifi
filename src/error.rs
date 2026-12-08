@@ -15,6 +15,10 @@ pub enum Error {
     #[error("Response parsing failed: {0}")]
     Parse(String),
 
+    /// The controller returned a page at an unexpected offset.
+    #[error("Requested page offset {requested}, got {received}")]
+    Pagination { requested: usize, received: usize },
+
     #[error("Request body serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
 
@@ -35,6 +39,11 @@ pub enum Error {
 
     #[error("WebSocket error: {0}")]
     WebSocket(String),
+
+    /// Building the TLS configuration failed, e.g. no CA certificates could
+    /// be loaded from the system trust store for a strict client.
+    #[error("TLS setup failed: {0}")]
+    Tls(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

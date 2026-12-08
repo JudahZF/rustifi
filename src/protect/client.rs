@@ -17,6 +17,8 @@ use crate::protect::models::{
 };
 use crate::transport;
 use reqwest::Client;
+use rustls::ClientConfig;
+use std::sync::Arc;
 
 /// Base path of the official Protect Integration API on a local console.
 pub const PROTECT_BASE_PATH: &str = "proxy/protect/integration/v1";
@@ -37,19 +39,31 @@ pub const PROTECT_BASE_PATH: &str = "proxy/protect/integration/v1";
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ProtectClient {
     http: Client,
     base_url: String,
     api_key: String,
-    accept_invalid_certs: bool,
+    /// TLS config shared with WebSocket subscriptions.
+    tls: Arc<ClientConfig>,
+}
+
+/// Hand-written so the API key never ends up in logs.
+impl std::fmt::Debug for ProtectClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProtectClient")
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ProtectClient {
     /// Create a new Protect client with strict TLS validation.
     ///
     /// # Errors
-    /// Returns an error if the API key contains invalid HTTP header characters.
+    /// Returns an error if the API key contains invalid HTTP header characters,
+    /// or [`Error::Tls`] if no CA certificates can be loaded
+    /// from the system trust store.
     pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Result<Self> {
         Self::build(base_url, api_key, false)
     }
@@ -76,13 +90,14 @@ impl ProtectClient {
         let api_key = api_key.into();
         let _: reqwest::header::HeaderValue = api_key.parse()?;
 
-        let http = transport::build_http_client(accept_invalid_certs, false)?;
+        let tls = transport::tls_config(accept_invalid_certs)?;
+        let http = transport::build_http_client(tls.clone(), false)?;
 
         Ok(Self {
             http,
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key,
-            accept_invalid_certs,
+            tls: Arc::new(tls),
         })
     }
 
@@ -94,8 +109,8 @@ impl ProtectClient {
         &self.api_key
     }
 
-    pub(crate) fn accepts_invalid_certs(&self) -> bool {
-        self.accept_invalid_certs
+    pub(crate) fn tls_config(&self) -> Arc<ClientConfig> {
+        Arc::clone(&self.tls)
     }
 
     /// Execute a request for an endpoint instance.
@@ -146,7 +161,10 @@ impl ProtectClient {
 
         if !response.status().is_success() {
             let status = response.status().as_u16();
-            let body = response.text().await.unwrap_or_default();
+            let body = response
+                .text()
+                .await
+                .unwrap_or_else(|e| format!("<failed to read error body: {e}>"));
             return Err(Error::Api { status, body });
         }
 

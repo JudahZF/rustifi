@@ -9,7 +9,5 @@ authors = ["Judah Fuller <judah@judahfuller.com>"]
 rustifi = { path = "../.." }
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4.5", features = ["derive", "env"] }
-env_logger = "0.10"
-log = "0.4"
-chrono = { version = "0.4", features = ["serde"] }
+env_logger = "0.11"
 futures = "0.3"

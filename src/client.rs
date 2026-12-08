@@ -6,7 +6,11 @@ use reqwest::Client;
 /// The base URL for the UniFi remote cloud API.
 pub const REMOTE_API_URL: &str = "https://api.ui.com";
 
-#[derive(Clone, Debug)]
+/// Path of the Network Integration API on a UniFi OS console. The default
+/// constructors use it, and remote clients forward to it via the connector.
+pub const NETWORK_API_BASE_PATH: &str = "/proxy/network/integration/v1";
+
+#[derive(Clone)]
 pub struct UnifiClient {
     http: Client,
     base_url: String,
@@ -14,6 +18,18 @@ pub struct UnifiClient {
     api_key: Option<String>,
     /// Host ID for remote API access via api.ui.com
     host_id: Option<String>,
+}
+
+/// Hand-written so the API key never ends up in logs.
+impl std::fmt::Debug for UnifiClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnifiClient")
+            .field("base_url", &self.base_url)
+            .field("base_path", &self.base_path)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("host_id", &self.host_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl UnifiClient {
@@ -30,7 +46,7 @@ impl UnifiClient {
     /// # Ok::<(), rustifi::Error>(())
     /// ```
     pub fn new(base_url: impl Into<String>) -> Result<Self> {
-        Self::with_base_path(base_url, "/api/v1")
+        Self::with_base_path(base_url, NETWORK_API_BASE_PATH)
     }
 
     /// Create a new client that accepts invalid/self-signed TLS certificates.
@@ -52,20 +68,20 @@ impl UnifiClient {
     /// # Ok::<(), rustifi::Error>(())
     /// ```
     pub fn new_insecure(base_url: impl Into<String>) -> Result<Self> {
-        Self::build_client(base_url, "/api/v1", true)
+        Self::build_client(base_url, NETWORK_API_BASE_PATH, true)
     }
 
     /// Create a new client with a custom base path and strict TLS validation.
     ///
     /// # Arguments
     /// * `base_url` - The base URL of the UniFi controller
-    /// * `base_path` - The API base path (e.g., "/api/v1")
+    /// * `base_path` - The API base path (default: [`NETWORK_API_BASE_PATH`])
     ///
     /// # Example
     /// ```no_run
     /// use rustifi::UnifiClient;
     ///
-    /// let client = UnifiClient::with_base_path("https://unifi.example.com", "/api/v2")?;
+    /// let client = UnifiClient::with_base_path("https://unifi.example.com", "/proxy/network/integration/v1")?;
     /// # Ok::<(), rustifi::Error>(())
     /// ```
     pub fn with_base_path(
@@ -84,14 +100,17 @@ impl UnifiClient {
     ///
     /// # Arguments
     /// * `base_url` - The base URL of the UniFi controller
-    /// * `base_path` - The API base path (e.g., "/api/v1")
+    /// * `base_path` - The API base path (default: [`NETWORK_API_BASE_PATH`])
     ///
     /// # Example
     /// ```no_run
     /// use rustifi::UnifiClient;
     ///
     /// // Only for local controllers with self-signed certs
-    /// let client = UnifiClient::with_base_path_insecure("https://192.168.1.1", "/api/v1")?;
+    /// let client = UnifiClient::with_base_path_insecure(
+    ///     "https://192.168.1.1",
+    ///     "/proxy/network/integration/v1",
+    /// )?;
     /// # Ok::<(), rustifi::Error>(())
     /// ```
     pub fn with_base_path_insecure(
@@ -107,7 +126,8 @@ impl UnifiClient {
         base_path: impl Into<String>,
         accept_invalid_certs: bool,
     ) -> Result<Self> {
-        let http = transport::build_http_client(accept_invalid_certs, true)?;
+        let http =
+            transport::build_http_client(transport::tls_config(accept_invalid_certs)?, true)?;
 
         Ok(Self {
             http,
@@ -121,7 +141,9 @@ impl UnifiClient {
     /// Create a client with an API key and strict TLS validation.
     ///
     /// # Errors
-    /// Returns an error if the API key contains invalid HTTP header characters.
+    /// Returns an error if the API key contains invalid HTTP header characters,
+    /// or [`Error::Tls`](crate::Error::Tls) if no CA certificates can be loaded
+    /// from the system trust store.
     ///
     /// # Example
     /// ```no_run
@@ -163,7 +185,9 @@ impl UnifiClient {
     /// Create a client with a custom base path and API key (strict TLS).
     ///
     /// # Errors
-    /// Returns an error if the API key contains invalid HTTP header characters.
+    /// Returns an error if the API key contains invalid HTTP header characters,
+    /// or [`Error::Tls`](crate::Error::Tls) if no CA certificates can be loaded
+    /// from the system trust store.
     ///
     /// # Example
     /// ```no_run
@@ -171,7 +195,7 @@ impl UnifiClient {
     ///
     /// let client = UnifiClient::with_base_path_and_key(
     ///     "https://unifi.example.com",
-    ///     "/api/v1",
+    ///     "/proxy/network/integration/v1",
     ///     "your-api-key"
     /// )?;
     /// # Ok::<(), rustifi::Error>(())
@@ -201,7 +225,7 @@ impl UnifiClient {
     /// // Only for local controllers with self-signed certs
     /// let client = UnifiClient::with_base_path_and_key_insecure(
     ///     "https://192.168.1.1",
-    ///     "/api/v1",
+    ///     "/proxy/network/integration/v1",
     ///     "your-api-key"
     /// )?;
     /// # Ok::<(), rustifi::Error>(())
@@ -226,7 +250,9 @@ impl UnifiClient {
     ///   (format: `900A6F00301100000000074A6BA90000000007A3387E0000000063EC9853:123456789`)
     ///
     /// # Errors
-    /// Returns an error if the API key contains invalid HTTP header characters.
+    /// Returns an error if the API key contains invalid HTTP header characters,
+    /// or [`Error::Tls`](crate::Error::Tls) if no CA certificates can be loaded
+    /// from the system trust store.
     ///
     /// # Example
     /// ```no_run
@@ -241,7 +267,7 @@ impl UnifiClient {
         let _: reqwest::header::HeaderValue = key.parse()?;
 
         // For remote API, we don't need to accept invalid certs
-        let http = transport::build_http_client(false, true)?;
+        let http = transport::build_http_client(transport::tls_config(false)?, true)?;
 
         Ok(Self {
             http,
@@ -283,20 +309,31 @@ impl UnifiClient {
         E: Endpoint,
         E::Response: for<'a> serde::Deserialize<'a>,
     {
-        // Build URL prefix based on whether this is a remote or local client
-        let url_prefix = if let Some(host_id) = &self.host_id {
-            // Remote API: https://api.ui.com/v1/connector/consoles/{host_id}/{path}
-            format!(
-                "{}/{}/connector/consoles/{}",
-                self.base_url, self.base_path, host_id
-            )
-        } else {
-            // Local API: {base_url}/{base_path}/{path}
-            format!("{}/{}", self.base_url, self.base_path)
-        };
+        transport::execute_endpoint(
+            &self.http,
+            &self.url_prefix(),
+            self.api_key.as_deref(),
+            endpoint,
+        )
+        .await
+    }
 
-        transport::execute_endpoint(&self.http, &url_prefix, self.api_key.as_deref(), endpoint)
-            .await
+    /// URL that endpoint paths are appended to.
+    ///
+    /// - Local: `{base_url}/{base_path}`
+    /// - Remote: the Site Manager connector, which forwards to the console's
+    ///   Network API: `https://api.ui.com/v1/connector/consoles/{host_id}/proxy/network/integration/v1`
+    fn url_prefix(&self) -> String {
+        match &self.host_id {
+            Some(host_id) => format!(
+                "{}/{}/connector/consoles/{}/{}",
+                self.base_url,
+                self.base_path,
+                host_id,
+                NETWORK_API_BASE_PATH.trim_start_matches('/')
+            ),
+            None => format!("{}/{}", self.base_url, self.base_path),
+        }
     }
 
     /// Execute a request for endpoints without dynamic path parameters.
@@ -315,5 +352,31 @@ impl UnifiClient {
 
     pub fn base_path(&self) -> &str {
         &self.base_path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_prefix_targets_the_network_integration_api() {
+        let local = UnifiClient::with_api_key_insecure("https://192.168.1.1/", "key").unwrap();
+        assert_eq!(
+            local.url_prefix(),
+            "https://192.168.1.1/proxy/network/integration/v1"
+        );
+
+        let remote = UnifiClient::remote("key", "ABC:123").unwrap();
+        assert_eq!(
+            remote.url_prefix(),
+            "https://api.ui.com/v1/connector/consoles/ABC:123/proxy/network/integration/v1"
+        );
+    }
+
+    #[test]
+    fn debug_redacts_api_key() {
+        let client = UnifiClient::with_api_key_insecure("https://192.168.1.1", "s3cret").unwrap();
+        assert!(!format!("{client:?}").contains("s3cret"));
     }
 }
