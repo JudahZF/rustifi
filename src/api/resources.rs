@@ -1,3 +1,4 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::response::SiteResponse;
 use serde::Deserialize;
@@ -7,7 +8,7 @@ use serde::Deserialize;
 // ============================================================================
 
 /// WAN interface configuration.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Wan {
     pub id: String,
@@ -43,7 +44,7 @@ impl Endpoint for GetWans {
     type Response = SiteResponse<Wan>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wans", self.site_id)
+        format!("sites/{}/wans", encode_id(&self.site_id))
     }
 }
 
@@ -64,7 +65,7 @@ pub enum VpnStatus {
 }
 
 /// VPN server configuration.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct VpnServer {
     pub id: String,
@@ -99,12 +100,12 @@ impl Endpoint for GetVpnServers {
     type Response = SiteResponse<VpnServer>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/vpn/servers", self.site_id)
+        format!("sites/{}/vpn/servers", encode_id(&self.site_id))
     }
 }
 
 /// Site-to-site VPN tunnel.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct VpnTunnel {
     pub id: String,
@@ -139,7 +140,10 @@ impl Endpoint for GetVpnTunnels {
     type Response = SiteResponse<VpnTunnel>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/vpn/site-to-site-tunnels", self.site_id)
+        format!(
+            "sites/{}/vpn/site-to-site-tunnels",
+            encode_id(&self.site_id)
+        )
     }
 }
 
@@ -148,7 +152,7 @@ impl Endpoint for GetVpnTunnels {
 // ============================================================================
 
 /// RADIUS profile configuration.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RadiusProfile {
     pub id: String,
@@ -183,7 +187,7 @@ impl Endpoint for GetRadiusProfiles {
     type Response = SiteResponse<RadiusProfile>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/radius/profiles", self.site_id)
+        format!("sites/{}/radius/profiles", encode_id(&self.site_id))
     }
 }
 
@@ -192,7 +196,7 @@ impl Endpoint for GetRadiusProfiles {
 // ============================================================================
 
 /// Device tag for grouping devices.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceTag {
     pub id: String,
@@ -224,7 +228,7 @@ impl Endpoint for GetDeviceTags {
     type Response = SiteResponse<DeviceTag>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/device-tags", self.site_id)
+        format!("sites/{}/device-tags", encode_id(&self.site_id))
     }
 }
 
@@ -232,10 +236,27 @@ impl Endpoint for GetDeviceTags {
 // DPI (Deep Packet Inspection)
 // ============================================================================
 
+fn deserialize_dpi_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Id {
+        Number(i32),
+        Text(String),
+    }
+
+    Ok(match Id::deserialize(deserializer)? {
+        Id::Number(id) => id.to_string(),
+        Id::Text(id) => id,
+    })
+}
+
 /// DPI application category.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DpiCategory {
+    #[serde(deserialize_with = "deserialize_dpi_id")]
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -256,9 +277,10 @@ impl Endpoint for GetDpiCategories {
 }
 
 /// DPI application.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DpiApplication {
+    #[serde(deserialize_with = "deserialize_dpi_id")]
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -283,7 +305,7 @@ impl Endpoint for GetDpiApplications {
 // ============================================================================
 
 /// Country reference data.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Country {
     pub code: String,

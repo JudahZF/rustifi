@@ -12,7 +12,7 @@ fn make_client(
     Client {
         id: id.to_string(),
         client_type,
-        name: Some(format!("Client {}", id)),
+        name: Some(format!("Client {id}")),
         connected_at: Some("2024-01-01T12:00:00Z".to_string()),
         ip_address: None,
         access: access_type.map(|t| ClientAccess { access_type: t }),
@@ -280,4 +280,19 @@ fn test_access_types_guest_counting() {
     assert_eq!(device1.total_clients, 6);
     assert_eq!(device1.guest_clients, 2); // Only GUEST access type counts
     assert_eq!(device1.non_guest_clients(), 4);
+}
+
+#[test]
+fn latest_statistics_preserve_radio_frequency() {
+    use rustifi::models::DeviceStatistics;
+    use serde_json::json;
+
+    let stats: DeviceStatistics = serde_json::from_value(json!({
+        "interfaces": { "radios": [{ "frequencyGHz": 6.0 }] },
+    }))
+    .unwrap();
+    assert_eq!(
+        stats.interfaces.as_ref().unwrap().radios[0].frequency_ghz,
+        Some(6.0)
+    );
 }

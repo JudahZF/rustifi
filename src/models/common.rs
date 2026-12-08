@@ -20,7 +20,7 @@ impl fmt::Display for IpAddress {
 
 impl Default for IpAddress {
     fn default() -> Self {
-        IpAddress(Ipv4Addr::new(0, 0, 0, 0))
+        IpAddress(Ipv4Addr::UNSPECIFIED)
     }
 }
 

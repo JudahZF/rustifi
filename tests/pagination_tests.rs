@@ -155,3 +155,117 @@ fn test_site_response_partial_last_page() {
                                    // next_offset() returns None when there are no more pages
     assert_eq!(response.next_offset(), None);
 }
+
+#[tokio::test]
+async fn collection_advances_by_items_received_and_stops_on_an_empty_page() {
+    use rustifi::UnifiClient;
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    for (offset, data) in [
+        (0, json!([{ "id": "first" }])),
+        (1, json!([{ "id": "second" }])),
+        (2, json!([])),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/integration/v1/sites/site/clients"))
+            .and(query_param("offset", offset.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "offset": offset,
+                "limit": 100,
+                "count": usize::from(offset < 2),
+                "totalCount": 3,
+                "data": data,
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let client = UnifiClient::with_base_path(server.uri(), "/integration/v1").unwrap();
+    let clients = client.fetch_all_clients("site").await.unwrap();
+    let ids: Vec<_> = clients.iter().map(|client| client.id.as_str()).collect();
+    assert_eq!(ids, ["first", "second"]);
+}
+
+#[tokio::test]
+async fn stream_reports_a_repeated_offset_and_terminates() {
+    use futures::StreamExt;
+    use rustifi::{Error, UnifiClient};
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/integration/v1/sites/site/clients"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "offset": 0, "limit": 1, "count": 1, "totalCount": 2,
+            "data": [{ "id": "first" }],
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let client = UnifiClient::with_base_path(server.uri(), "/integration/v1").unwrap();
+    let mut stream = client.stream_clients("site").page_size(1);
+    assert_eq!(stream.next().await.unwrap().unwrap()[0].id, "first");
+    assert!(matches!(
+        stream.next().await,
+        Some(Err(Error::Pagination {
+            requested: 1,
+            received: 0
+        }))
+    ));
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
+async fn device_info_finds_a_device_after_the_first_page() {
+    use rustifi::UnifiClient;
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let device = json!({
+        "id": "target", "macAddress": "aa:bb:cc:dd:ee:ff", "ipAddress": "192.168.1.2",
+        "name": "Target", "model": "U6-Pro", "state": "ONLINE", "supported": true,
+        "firmwareUpdatable": false, "configurationId": "config",
+    });
+    let mut other = device.clone();
+    other["id"] = json!("other");
+    for (offset, item) in [(0, other), (1, device.clone())] {
+        Mock::given(method("GET"))
+            .and(path("/integration/v1/sites/site/devices"))
+            .and(query_param("offset", offset.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "offset": offset, "limit": 1, "count": 1, "totalCount": 2, "data": [item],
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/integration/v1/sites/site/devices/target"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(device))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/integration/v1/sites/site/devices/target/statistics/latest",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "uptimeSec": 7 })))
+        .mount(&server)
+        .await;
+
+    let client = UnifiClient::with_base_path(server.uri(), "/integration/v1").unwrap();
+    let info = client
+        .fetch_device_with_info("site", "target")
+        .await
+        .unwrap();
+    assert_eq!(info.id(), "target");
+    assert_eq!(info.uptime_sec(), 7);
+}

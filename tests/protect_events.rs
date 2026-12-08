@@ -13,7 +13,7 @@ fn test_smart_detect_add_frame() {
             "id": "68386a43006bf603e4002b3d",
             "modelKey": "event",
             "type": "smartDetectZone",
-            "start": 1748517571853i64,
+            "start": 1_748_517_571_853_i64,
             "device": "61ddb03ba0a70603e4004fab",
             "smartDetectTypes": ["person"]
         }
@@ -23,7 +23,7 @@ fn test_smart_detect_add_frame() {
     assert_eq!(msg.action, WsAction::Add);
     assert_eq!(msg.item.model_key, ModelKey::Event);
     assert_eq!(msg.item.event_type, ProtectEventType::SmartDetectZone);
-    assert_eq!(msg.item.start, 1748517571853);
+    assert_eq!(msg.item.start, 1_748_517_571_853);
     assert_eq!(msg.item.end, None);
     assert_eq!(msg.item.device, "61ddb03ba0a70603e4004fab");
     assert_eq!(msg.item.smart_detect_types, vec![SmartDetectType::Person]);
@@ -37,8 +37,8 @@ fn test_smart_detect_update_frame_with_end() {
             "id": "68386a43006bf603e4002b3d",
             "modelKey": "event",
             "type": "smartDetectZone",
-            "start": 1748517571853i64,
-            "end": 1748517581453i64,
+            "start": 1_748_517_571_853_i64,
+            "end": 1_748_517_581_453_i64,
             "device": "61ddb03ba0a70603e4004fab",
             "smartDetectTypes": ["face", "person"]
         }
@@ -46,7 +46,7 @@ fn test_smart_detect_update_frame_with_end() {
 
     let msg: WsMessage<ProtectEvent> = serde_json::from_value(json_data).unwrap();
     assert_eq!(msg.action, WsAction::Update);
-    assert_eq!(msg.item.end, Some(1748517581453));
+    assert_eq!(msg.item.end, Some(1_748_517_581_453));
     assert_eq!(
         msg.item.smart_detect_types,
         vec![SmartDetectType::Face, SmartDetectType::Person]
@@ -61,7 +61,7 @@ fn test_motion_event_frame() {
             "id": "68386a43006bf603e4002b3e",
             "modelKey": "event",
             "type": "motion",
-            "start": 1748517571853i64,
+            "start": 1_748_517_571_853_i64,
             "device": "61ddb03ba0a70603e4004fab"
         }
     });
@@ -78,8 +78,8 @@ fn test_doorbell_ring_frame() {
         "item": {
             "id": "68386a43006bf603e4002b3f",
             "modelKey": "event",
-            "type": "doorbell",
-            "start": 1748517571853i64,
+            "type": "ring",
+            "start": 1_748_517_571_853_i64,
             "device": "61ddb03ba0a70603e4004fab"
         }
     });
@@ -145,4 +145,38 @@ fn test_device_update_frame() {
     assert_eq!(msg.item.model_key, ModelKey::Camera);
     assert_eq!(msg.item.fields.get("isMicEnabled"), Some(&json!(false)));
     assert_eq!(msg.item.fields.get("state"), Some(&json!("CONNECTED")));
+}
+
+#[test]
+fn test_smart_detection_frame_with_null_classes() {
+    let message: WsMessage<ProtectEvent> = serde_json::from_value(json!({
+        "type": "update",
+        "item": {
+            "id": "event7", "modelKey": "event", "type": "smartDetectZone",
+            "device": "camera", "start": 1_741_267_544_209_i64, "smartDetectTypes": null,
+        },
+    }))
+    .unwrap();
+
+    assert_eq!(message.item.event_type, ProtectEventType::SmartDetectZone);
+    assert!(message.item.smart_detect_types.is_empty());
+}
+
+#[test]
+fn test_bulk_device_update_preserves_all_ids() {
+    let message: WsMessage<DeviceUpdate> = serde_json::from_value(json!({
+        "type": "update",
+        "item": {
+            "id": ["cam1", "cam2"],
+            "modelKey": "camera",
+            "isMicEnabled": false,
+        },
+    }))
+    .unwrap();
+
+    assert_eq!(
+        message.item.device_ids().collect::<Vec<_>>(),
+        ["cam1", "cam2"]
+    );
+    assert_eq!(message.item.fields["isMicEnabled"], false);
 }

@@ -29,7 +29,7 @@ pub enum InterfaceState {
 }
 
 /// Power over Ethernet configuration and state.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PoE {
     /// PoE standard (e.g., "802.3bt")
@@ -62,7 +62,7 @@ impl PoE {
 }
 
 /// Port information for physical interfaces.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Port {
     /// Port index identifier (1-based)
@@ -94,12 +94,12 @@ impl Port {
 
     /// Check if this port is actively delivering PoE power.
     pub fn is_poe_active(&self) -> bool {
-        self.poe.as_ref().map(|p| p.is_active()).unwrap_or(false)
+        self.poe.as_ref().is_some_and(PoE::is_active)
     }
 
     /// Check if PoE is enabled on this port.
     pub fn is_poe_enabled(&self) -> bool {
-        self.poe.as_ref().map(|p| p.is_enabled()).unwrap_or(false)
+        self.poe.as_ref().is_some_and(PoE::is_enabled)
     }
 
     /// Check if the port link is up.
@@ -114,7 +114,7 @@ impl Port {
 
     /// Get the current speed in Gbps, if available.
     pub fn speed_gbps(&self) -> Option<f64> {
-        self.speed_mbps.map(|s| s as f64 / 1000.0)
+        self.speed_mbps.map(|s| f64::from(s) / 1000.0)
     }
 }
 
@@ -173,7 +173,7 @@ pub struct PhysicalInterfaces {
 }
 
 /// Device uplink connection information.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceUplink {
     /// ID of the parent device in the network topology
@@ -181,21 +181,21 @@ pub struct DeviceUplink {
 }
 
 /// Device switching feature details.
-#[derive(Clone, Debug, Deserialize, PartialEq, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitchingFeature {
     // Currently empty, but structured for future expansion
 }
 
 /// Device access point feature details.
-#[derive(Clone, Debug, Deserialize, PartialEq, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessPointFeature {
     // Currently empty, but structured for future expansion
 }
 
 /// Device features and capabilities.
-#[derive(Clone, Debug, Deserialize, PartialEq, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceFeatures {
     /// Switching feature details (if supported)
@@ -352,6 +352,7 @@ impl DeviceDetails {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -367,7 +368,7 @@ mod tests {
 
         match serde_json::from_value::<Radio>(radio_json) {
             Ok(radio) => assert_eq!(radio.frequency_ghz, 2.4),
-            Err(e) => panic!("Failed to deserialize radio: {}", e),
+            Err(e) => panic!("Failed to deserialize radio: {e}"),
         }
     }
 
@@ -382,7 +383,7 @@ mod tests {
 
         match serde_json::from_value::<Radio>(radio_json) {
             Ok(radio) => assert_eq!(radio.frequency_ghz, 2.4),
-            Err(e) => panic!("Failed to deserialize radio in device test: {}", e),
+            Err(e) => panic!("Failed to deserialize radio in device test: {e}"),
         }
 
         let json_data = json!({

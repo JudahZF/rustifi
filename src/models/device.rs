@@ -60,7 +60,7 @@ pub struct SystemStats {
     pub mem_total: i64,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ConfigNetwork {
     #[serde(default)]
     pub ip: Option<IpAddress>,
@@ -74,7 +74,7 @@ pub struct ConfigNetwork {
     pub dns2: Option<IpAddress>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Uplink {
     #[serde(default)]
     pub mac: Option<MacAddress>,
@@ -91,6 +91,7 @@ pub struct Uplink {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
 

@@ -22,12 +22,12 @@
 //! # }
 //! ```
 
-use crate::api::devices::{GetDeviceDetails, GetDeviceStatistics, GetDevices};
+use crate::api::devices::{GetDeviceDetails, GetDeviceStatistics};
 use crate::error::{Error, Result};
 use crate::models::{DeviceDetails, DeviceStatistics, SiteDevice};
 use crate::stats::{aggregate_clients_by_device, DeviceClientStats};
 use crate::UnifiClient;
-use futures::stream::{self, StreamExt};
+use futures::stream::{self, StreamExt, TryStreamExt};
 use std::collections::HashMap;
 
 /// Maximum number of concurrent API requests when fetching multiple devices.
@@ -39,7 +39,7 @@ const MAX_CONCURRENT_REQUESTS: usize = 10;
 /// - Basic device information (`SiteDevice`)
 /// - Detailed device information (`DeviceDetails`) - ports, radios, features
 /// - Latest statistics (`DeviceStatistics`) - CPU, memory, uplink rates
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeviceWithInfo {
     /// Basic device information from the devices list endpoint.
     pub device: SiteDevice,
@@ -131,10 +131,12 @@ impl DeviceWithInfo {
 impl UnifiClient {
     /// Fetch a device with its details and statistics in parallel.
     ///
-    /// This method makes three API calls in parallel:
-    /// - Get the device basic info
-    /// - Get the device details (ports, radios, features)
-    /// - Get the device statistics (CPU, memory, uplink rates)
+    /// Searches the paginated device list while fetching details and statistics.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails, a response cannot be parsed, or
+    /// the device is missing from the site.
     ///
     /// # Arguments
     ///
@@ -161,26 +163,22 @@ impl UnifiClient {
         site_id: &str,
         device_id: &str,
     ) -> Result<DeviceWithInfo> {
-        // Create endpoints before the join to ensure they live long enough
-        let devices_endpoint = GetDevices::new(site_id);
+        let find_device = async {
+            let mut pages = self.stream_devices(site_id);
+            while let Some(page) = pages.try_next().await? {
+                if let Some(device) = page.into_iter().find(|device| device.id == device_id) {
+                    return Ok(device);
+                }
+            }
+            Err(Error::NotFound(format!("Device {device_id} not found")))
+        };
         let details_endpoint = GetDeviceDetails::new(site_id, device_id);
         let stats_endpoint = GetDeviceStatistics::new(site_id, device_id);
-
-        // Fetch all three in parallel
-        let (devices_result, details_result, stats_result) = tokio::join!(
-            self.execute(&devices_endpoint),
+        let (device, details, statistics) = tokio::try_join!(
+            find_device,
             self.execute(&details_endpoint),
             self.execute(&stats_endpoint),
-        );
-
-        let devices_response = devices_result?;
-        let device = devices_response
-            .data
-            .into_iter()
-            .find(|d| d.id == device_id)
-            .ok_or_else(|| Error::NotFound(format!("Device {} not found", device_id)))?;
-        let details = details_result?;
-        let statistics = stats_result?;
+        )?;
 
         Ok(DeviceWithInfo::new(device, details, statistics))
     }
@@ -193,6 +191,10 @@ impl UnifiClient {
     ///
     /// **Note:** The returned order may differ from the original device list order
     /// due to parallel request processing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails or a response cannot be parsed.
     ///
     /// # Arguments
     ///
@@ -218,42 +220,30 @@ impl UnifiClient {
     /// # }
     /// ```
     pub async fn fetch_all_devices_with_info(&self, site_id: &str) -> Result<Vec<DeviceWithInfo>> {
-        // First fetch all devices
         let devices = self.fetch_all_devices(site_id).await?;
-
-        // Then fetch details and stats for each device with bounded concurrency
-        let results: Vec<Result<DeviceWithInfo>> = stream::iter(devices)
-            .map(|device| {
-                let site_id = site_id.to_string();
-                let device_id = device.id.clone();
-                async move {
-                    // Create endpoints before the join to ensure they live long enough
-                    let details_endpoint = GetDeviceDetails::new(&site_id, &device_id);
-                    let stats_endpoint = GetDeviceStatistics::new(&site_id, &device_id);
-
-                    let (details_result, stats_result) = tokio::join!(
-                        self.execute(&details_endpoint),
-                        self.execute(&stats_endpoint),
-                    );
-
-                    let details = details_result?;
-                    let statistics = stats_result?;
-
-                    Ok(DeviceWithInfo::new(device, details, statistics))
-                }
+        stream::iter(devices)
+            .map(|device| async move {
+                let details_endpoint = GetDeviceDetails::new(site_id, &device.id);
+                let stats_endpoint = GetDeviceStatistics::new(site_id, &device.id);
+                let (details, statistics) = tokio::try_join!(
+                    self.execute(&details_endpoint),
+                    self.execute(&stats_endpoint),
+                )?;
+                Ok(DeviceWithInfo::new(device, details, statistics))
             })
             .buffer_unordered(MAX_CONCURRENT_REQUESTS)
-            .collect()
-            .await;
-
-        // Collect results, propagating any errors
-        results.into_iter().collect()
+            .try_collect()
+            .await
     }
 
     /// Fetch all clients and aggregate statistics by device.
     ///
     /// This fetches all clients (handling pagination) and returns
-    /// a HashMap of device_id -> DeviceClientStats.
+    /// a map from device IDs to statistics.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails or a response cannot be parsed.
     ///
     /// # Arguments
     ///

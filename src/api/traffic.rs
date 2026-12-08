@@ -1,33 +1,82 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
-/// Traffic matching list type.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TrafficListType {
-    IpAddress,
-    Domain,
-    Port,
-    Application,
-    /// Unknown variant for forward compatibility with new server-side list types.
-    #[default]
-    #[serde(other)]
+/// Matching items grouped by the traffic list's type.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TrafficListItems {
+    Ipv4Addresses {
+        items: Vec<Ipv4Matching>,
+    },
+    Ipv6Addresses {
+        items: Vec<Ipv6Matching>,
+    },
+    Ports {
+        items: Vec<PortMatching>,
+    },
+    /// A list type returned by a newer controller.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// An address, inclusive address range, or CIDR subnet in an IPv4 list.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Ipv4Matching {
+    IpAddress {
+        value: Ipv4Addr,
+    },
+    IpAddressRange {
+        start: Ipv4Addr,
+        stop: Ipv4Addr,
+    },
+    Subnet {
+        value: String,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// An address or CIDR subnet in an IPv6 list.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Ipv6Matching {
+    IpAddress {
+        value: Ipv6Addr,
+    },
+    Subnet {
+        value: String,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A port number or inclusive port range in a port list.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PortMatching {
+    PortNumber {
+        value: u16,
+    },
+    PortNumberRange {
+        start: u16,
+        stop: u16,
+    },
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
 /// Traffic matching list.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct TrafficList {
     pub id: String,
     pub name: String,
-    pub list_type: TrafficListType,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub entries: Vec<String>,
+    #[serde(flatten)]
+    pub matching: TrafficListItems,
 }
 
 /// Fetch all traffic matching lists for a specific site.
@@ -51,7 +100,7 @@ impl Endpoint for GetTrafficLists {
     type Response = SiteResponse<TrafficList>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/traffic-matching-lists", self.site_id)
+        format!("sites/{}/traffic-matching-lists", encode_id(&self.site_id))
     }
 }
 
@@ -75,43 +124,32 @@ impl GetTrafficList {
 impl Endpoint for GetTrafficList {
     const PATH: &'static str = "sites/{site_id}/traffic-matching-lists/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<TrafficList>;
+    type Response = TrafficList;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/traffic-matching-lists/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/traffic-matching-lists/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating a traffic matching list.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct TrafficListRequest {
     pub name: String,
-    pub list_type: TrafficListType,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub entries: Option<Vec<String>>,
+    #[serde(flatten)]
+    pub matching: TrafficListItems,
 }
 
 impl TrafficListRequest {
-    pub fn new(name: impl Into<String>, list_type: TrafficListType) -> Self {
+    /// Create a request with the matching items for one list type.
+    pub fn new(name: impl Into<String>, matching: TrafficListItems) -> Self {
         Self {
             name: name.into(),
-            list_type,
-            description: None,
-            entries: None,
+            matching,
         }
-    }
-
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn entries(mut self, entries: Vec<String>) -> Self {
-        self.entries = Some(entries);
-        self
     }
 }
 
@@ -138,7 +176,7 @@ impl Endpoint for CreateTrafficList {
     type Response = MutationResponse<TrafficList>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/traffic-matching-lists", self.site_id)
+        format!("sites/{}/traffic-matching-lists", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -175,7 +213,11 @@ impl Endpoint for UpdateTrafficList {
     type Response = MutationResponse<TrafficList>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/traffic-matching-lists/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/traffic-matching-lists/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -206,6 +248,10 @@ impl Endpoint for DeleteTrafficList {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/traffic-matching-lists/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/traffic-matching-lists/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }

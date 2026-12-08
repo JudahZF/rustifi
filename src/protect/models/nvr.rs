@@ -3,7 +3,7 @@ use crate::models::common::MacAddress;
 use serde::Deserialize;
 
 /// The Protect NVR / console as returned by `GET /nvrs`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Nvr {
     #[serde(default)]

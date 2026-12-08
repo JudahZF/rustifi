@@ -17,7 +17,7 @@ fn test_device_deserialization() {
         "adopted": true,
         "disabled": false,
         "disconnected": false,
-        "last_seen": 1613456789,
+        "last_seen": 1_613_456_789,
         "uptime": 86400
     });
 

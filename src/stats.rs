@@ -52,7 +52,7 @@ impl DeviceClientStats {
     pub fn new(device_id: impl Into<String>) -> Self {
         Self {
             device_id: device_id.into(),
-            ..Default::default()
+            ..Self::default()
         }
     }
 
@@ -130,10 +130,13 @@ pub fn aggregate_clients_by_device(clients: &[Client]) -> HashMap<String, Device
 
     for client in clients {
         if let Some(device_id) = &client.uplink_device_id {
-            stats
-                .entry(device_id.clone())
-                .or_insert_with(|| DeviceClientStats::new(device_id))
-                .add_client(client);
+            if let Some(device_stats) = stats.get_mut(device_id) {
+                device_stats.add_client(client);
+            } else {
+                let mut device_stats = DeviceClientStats::new(device_id);
+                device_stats.add_client(client);
+                stats.insert(device_id.clone(), device_stats);
+            }
         }
     }
 
