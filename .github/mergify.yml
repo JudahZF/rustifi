@@ -2,6 +2,14 @@ pull_request_rules:
     - name: Automatic merge for Dependabot pull requests
       conditions:
           - author=dependabot[bot]
+          # Check names come from the job names in .github/workflows/.
+          - check-success=Conventional Commits
+          - check-success=Rust project - latest (stable)
+          - check-success=Rust project - latest (beta)
+          - check-success=Lint
+          - check-success=Example (fetch-all)
+          - check-success=Example (protect-events)
+          - check-success=Example (rustifi-cli)
       actions:
           merge:
               method: squash

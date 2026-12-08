@@ -2,24 +2,22 @@ name: Cargo Build & Test
 
 on:
   push:
-    paths:
-      - src/**
-      - Cargo.toml
-      - tests/**
-      - .github/workflows/ci.yml
     branches:
       - main
+    paths: &ci-paths
+      - src/**
+      - tests/**
+      - examples/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/**
   pull_request:
-    paths:
-      - src/**
-      - Cargo.toml
-      - tests/**
-      - .github/workflows/ci.yml
     branches:
       - main
+    paths: *ci-paths
+
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -32,9 +30,6 @@ jobs:
   build_and_test:
     name: Rust project - latest
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -47,11 +42,44 @@ jobs:
             experimental: true
     continue-on-error: ${{ matrix.experimental || false }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v7
+      # Install the toolchain before rust-cache: the cache key includes the rustc version.
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --verbose --all-targets
       - run: cargo test --locked --verbose
       - run: cargo build --locked --verbose --no-default-features
       - run: cargo test --locked --verbose --no-default-features --features protect
       - run: cargo test --locked --verbose --all-features
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo doc --locked --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # Each example is its own Cargo project with its own Cargo.lock and target dir.
+  examples:
+    name: Example
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example:
+          - fetch-all
+          - protect-events
+          - rustifi-cli
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/${{ matrix.example }}
+      - run: cargo check --locked --manifest-path examples/${{ matrix.example }}/Cargo.toml

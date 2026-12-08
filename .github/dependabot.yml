@@ -1,21 +1,33 @@
 version: 2
 updates:
-    # Maintain dependencies for Cargo
+    # Maintain dependencies for Cargo: the library and each example project (own Cargo.lock).
     - package-ecosystem: cargo
-      directory: "/"
+      directories:
+          - "/"
+          - "/examples/*"
       schedule:
-          interval: daily
+          interval: weekly
       open-pull-requests-limit: 10
       commit-message:
           prefix: "build(deps):"
           prefix-development: "build(deps-dev):"
+      # One PR for all semver-compatible bumps across every directory.
+      # Major bumps (including 0.x -> 0.y) still get their own PR.
+      groups:
+          cargo:
+              update-types:
+                  - minor
+                  - patch
 
     # Maintain dependencies for GitHub Actions
     - package-ecosystem: github-actions
       directory: "/"
       schedule:
-          interval: daily
+          interval: weekly
       open-pull-requests-limit: 10
       commit-message:
           prefix: "ci(deps):"
-          prefix-development: "ci(deps-dev):"
+      groups:
+          actions:
+              patterns:
+                  - "*"

@@ -4,13 +4,16 @@ on:
     pull_request:
         branches: [main]
 
+permissions:
+    contents: read
+    pull-requests: read
+
 jobs:
     build:
         name: Conventional Commits
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v6
-
-            - uses: gentleseal/action-conventional-commits@master
+            # Reads the PR commits through the API, so no checkout is needed.
+            - uses: webiny/action-conventional-commits@v1.4.2
               with:
-                  github-token: ${{ secrets.GITHUB_TOKEN }}
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
