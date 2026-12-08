@@ -1,23 +1,50 @@
 # rustifi
 
-A Rust API library for UniFi Network controllers, with optional support for
-the UniFi Protect Integration API.
+Async Rust client for the UniFi Network Integration API, with optional support
+for the UniFi Protect Integration API.
 
-## Quick Start
+## Install
+
+```toml
+[dependencies]
+rustifi = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+Add `futures` to consume page streams and Protect event streams.
+
+> This README documents 2.0, which is not on crates.io yet. Until it is, use
+> `rustifi = { git = "https://github.com/JudahZF/rustifi" }`.
+
+### Cargo features
+
+| Feature | Default | Adds |
+| --- | --- | --- |
+| `unifi` | yes | UniFi Network API: `UnifiClient`, its endpoints and models, pagination and stats helpers |
+| `protect` | no | UniFi Protect Integration API: `protect::ProtectClient` |
+
+```toml
+# Network + Protect
+rustifi = { version = "2", features = ["protect"] }
+
+# Protect only
+rustifi = { version = "2", default-features = false, features = ["protect"] }
+```
+
+## UniFi Network
+
+Authentication uses an API key, sent as the `X-API-Key` header. Create one in
+UniFi Network under **Settings -> Control Plane -> Integrations**.
 
 ```rust
+use rustifi::api::sites::GetSites;
 use rustifi::UnifiClient;
 
 #[tokio::main]
 async fn main() -> rustifi::Result<()> {
-    // Create a client with strict TLS validation (recommended)
-    let client = UnifiClient::with_api_key(
-        "https://unifi.example.com",
-        "your-api-key"
-    )?;
+    let client = UnifiClient::with_api_key("https://unifi.example.com", "your-api-key")?;
 
-    // Fetch all sites
-    let sites = client.request::<rustifi::api::sites::GetSites>().await?;
+    let sites = client.request::<GetSites>().await?;
     for site in sites.data {
         println!("Site: {} ({})", site.name, site.id);
     }
@@ -26,69 +53,75 @@ async fn main() -> rustifi::Result<()> {
 }
 ```
 
-## TLS Certificate Handling
+`new` and `with_api_key` use the UniFi OS Integration API path,
+`/proxy/network/integration/v1` (`rustifi::NETWORK_API_BASE_PATH`). Use the
+`with_base_path*` constructors for another path. `UnifiClient::remote(key,
+host_id)` reaches a console through the Site Manager connector at api.ui.com.
 
-By default, rustifi uses **strict TLS validation** and requires valid certificates.
-
-### For Controllers with Valid Certificates
-
-Use the standard constructors:
-
-```rust
-// These require valid TLS certificates
-let client = UnifiClient::new("https://unifi.example.com")?;
-let client = UnifiClient::with_api_key("https://unifi.example.com", "api-key")?;
-```
-
-### For Local Controllers with Self-Signed Certificates
-
-Many local UniFi controllers use self-signed certificates. For these, use the `_insecure` variants:
+Endpoints are types in `rustifi::api`. Use `request::<E>()` for endpoints
+without parameters and `execute(&endpoint)` for the rest:
 
 ```rust
-// WARNING: Only use for local controllers on trusted networks
-let client = UnifiClient::new_insecure("https://192.168.1.1")?;
-let client = UnifiClient::with_api_key_insecure("https://192.168.1.1", "api-key")?;
+use rustifi::api::devices::GetDevices;
+
+let page = client.execute(&GetDevices::new("site-id")).await?;
+println!("{} of {} devices", page.count, page.total_count);
 ```
 
-> **Security Warning**: The `_insecure` methods disable TLS certificate validation,
-> which makes connections vulnerable to man-in-the-middle attacks. Only use these
-> methods for local controllers on trusted networks.
+| Module | Endpoints |
+| --- | --- |
+| `sites` | list |
+| `devices` | list, get, latest statistics, pending, adopt, restart, port power cycle |
+| `clients` | list, get, authorize and unauthorize guest access |
+| `networks` | CRUD |
+| `wifi` | broadcasts: CRUD |
+| `hotspot` | vouchers: list, get, generate, delete |
+| `firewall` | zones: CRUD; policies: CRUD, reorder |
+| `acl` | ACL rules: CRUD, reorder |
+| `dns` | DNS policies: CRUD |
+| `traffic` | traffic matching lists: CRUD |
+| `resources` | read only: WANs, VPN servers, site-to-site tunnels, RADIUS profiles, device tags, DPI categories and applications, countries |
 
-## Cargo Features
+CRUD = list, get, create, update, delete. Request types take the fields the
+API requires in `new(..)`. Deeply nested sub-objects that are not modeled
+(for example, firewall traffic filters) are `serde_json::Value`.
 
-- `unifi` *(default)* — the UniFi Network controller API (`UnifiClient`).
-- `protect` — the official UniFi Protect Integration API (`ProtectClient`).
+### Helpers on `UnifiClient`
 
-```toml
-# Network only (default)
-rustifi = "2"
+- `fetch_all_devices`, `fetch_all_clients`: every page in one `Vec`.
+- `stream_devices`, `stream_clients`: a `Stream` of pages. Set the page size
+  with `.page_size(n)` (default 100).
+- `fetch_device_with_info`, `fetch_all_devices_with_info`: device, details, and
+  latest statistics in one `DeviceWithInfo`.
+- `fetch_client_stats_by_device`: client counts per device.
 
-# Network + Protect
-rustifi = { version = "2", features = ["protect"] }
+```rust
+use futures::StreamExt;
 
-# Protect only
-rustifi = { version = "2", default-features = false, features = ["protect"] }
+let mut pages = client.stream_clients("site-id").page_size(200);
+while let Some(page) = pages.next().await {
+    println!("{} clients", page?.len());
+}
 ```
 
 ## UniFi Protect
 
-The `protect` feature wraps the official Protect Integration API (Protect >= 5.3),
-served at `https://{console}/proxy/protect/integration/v1`. Generate an API key in
-the Protect app under **Settings -> Control Plane -> Integrations**.
+The `protect` feature wraps the Protect Integration API (Protect 5.3 or later)
+at `https://{console}/proxy/protect/integration/v1`. It uses a local API key
+from the console's **Integrations** page. Where that page lives depends on the
+UniFi OS version.
 
 ```rust
 use rustifi::protect::ProtectClient;
 
 #[tokio::main]
-async fn main() -> rustifi::Result<()> {
-    // Local consoles usually have self-signed certificates, so the
-    // `_insecure` constructor is common here (trusted networks only).
-    let client = ProtectClient::new_insecure("https://192.168.1.1", "your-api-key")?;
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = ProtectClient::new("https://unifi.example.com", "your-api-key")?;
 
-    // List cameras and save a snapshot
     for camera in client.cameras().await? {
         println!("Camera: {} ({:?})", camera.name, camera.state);
     }
+
     let jpeg = client.snapshot("camera-id", true).await?;
     std::fs::write("snapshot.jpg", jpeg)?;
 
@@ -96,21 +129,28 @@ async fn main() -> rustifi::Result<()> {
 }
 ```
 
+`ProtectClient` covers meta info, the NVR, cameras (get, patch, snapshot, RTSPS
+streams), and lights, sensors, chimes, and viewers (get, patch). Not covered
+yet: PTZ, talkback, liveviews, file uploads, chime play, and alarm-manager
+webhooks.
+
 ### Live events
 
-Motion, smart-detection, doorbell, and connectivity events are delivered over a
-WebSocket (the Integration API has no REST event-history endpoint). The stream
-ends on disconnect and there is no replay cursor, so reconnect in a loop:
+Motion, smart-detection, doorbell, and connectivity events come over a
+WebSocket. The Integration API has no REST event history and no replay cursor.
+The stream ends on disconnect, so reconnect in a loop. Events that occur while
+disconnected are lost.
 
 ```rust
 use futures::StreamExt;
+use std::time::Duration;
 
 loop {
     let mut stream = match client.subscribe_events().await {
         Ok(stream) => stream,
         Err(e) => {
-            eprintln!("subscription failed: {e}");
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            eprintln!("subscribe failed: {e}");
+            tokio::time::sleep(Duration::from_secs(5)).await;
             continue;
         }
     };
@@ -120,93 +160,49 @@ loop {
             Err(e) => eprintln!("stream error: {e}"),
         }
     }
-    // Events that occur while disconnected are lost.
-    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
 }
 ```
 
-`subscribe_device_updates()` provides the same envelope for partial device-state
-patches. Not yet covered: PTZ, talkback, liveviews, file uploads, chime play,
-and alarm-manager webhooks.
+`tokio::time` needs the tokio `time` feature. `subscribe_device_updates()`
+gives partial device-state patches in the same envelope.
 
-## WORK IN PROGRESS
+## TLS
 
+TLS uses rustls, so no system OpenSSL is needed. By default, constructors
+check certificates against the OS trust store. Local consoles often use
+self-signed certificates. For those, use the `_insecure` variants:
 
-## To Do
+- `UnifiClient`: `new_insecure`, `with_api_key_insecure`,
+  `with_base_path_insecure`, `with_base_path_and_key_insecure`
+- `ProtectClient`: `new_insecure`
 
-- [x] Implement some access points
-- [ ] Implement some switches
-- [ ] Ensure compliance with Rust API Guidelines Checklist, Including traits
-    - Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, Display, Default
-    - From, TryFrom, AsRef, AsMut
-    - Errors
-- [ ] Link capacity on uplinks
-- [ ] Tests
-- [ ] Documentation
-- [ ] Examples
+> **Warning**: the `_insecure` variants turn off certificate and hostname
+> checks, which allows man-in-the-middle attacks. Use them only on trusted
+> networks.
 
-## Layout & Features
+## Errors
 
-- [ ] Devices
-    - [x] Basic Information
-        - [x] Get
-        - [x] Update
-    - [ ] AP
-        - [ ] Group
-        - [x] Model
-        - [x] Name
-        - [x] Radio
-            - [x] Channel
-            - [x] Width
-            - [x] Power
-            - [ ] Meshing
-        - [x] Number of Clients
-        - [ ] CPU
-        - [ ] Memory
-    - [ ] SW
-        - [x] Name
-        - [x] Model
-        - [ ] Port
-            - [ ] Number
-            - [ ] Type
-            - [ ] Status
-            - [ ] Uptime
-            - [ ] Bytes
-            - [ ] Packets
-            - [ ] Dropped
-            - [ ] Errors
-            - [ ] Native VLAN
-            - [ ] Allowed VLANs
-            - [ ] Port Isolation
-        - [x] CPU
-        - [x] Memory
-- [ ] Clients
-    - [ ] Type
-    - [ ] Impose Punishment
-    - [ ] Ban
-- [ ] WiFi
-- [ ] Network
+Calls return `rustifi::Result<T>`. A non-2xx response becomes
+`Error::Api { status, body }` with the response body kept. `Error` is
+`#[non_exhaustive]`.
 
-## Models
+## Examples
 
-### APs
+Each example is a standalone crate. Settings come from environment variables;
+see the top of each `src/main.rs`.
 
-- [ ] UX
-- [ ] NanoHD
-- [ ] U7-Pro
-- [ ] U7-Pro-Max
-- [x] U6-Mesh
-- [x] UWB-XG
-- [x] UAP-XG
-- [x] AC-Mesh
-- [x] AC-Mesh-Pro
-- [x] AC-Pro
+| Example | Shows |
+| --- | --- |
+| `examples/fetch-all` | Network: all sites, devices, clients, and networks |
+| `examples/rustifi-cli` | Network: a CLI (`rustifi-cli --help`) |
+| `examples/protect-events` | Protect: cameras, a snapshot, and live events |
 
-### Switch
-
-- [ ] USW-Pro-Aggregation
-- [ ] USW-Aggregation
+```sh
+UNIFI_URL=https://192.168.1.1 UNIFI_API_KEY=your-api-key \
+  cargo run --manifest-path examples/fetch-all/Cargo.toml
+```
 
 ## License
 
-This project is licensed under GNU General Public License v2.0 (`GPL-2.0-only`).
+GNU General Public License v2.0 (`GPL-2.0-only`). See `LICENSE.md`.
