@@ -20,7 +20,7 @@ fn test_get_clients_without_pagination() {
     assert!(endpoint.limit.is_none());
 
     let params = endpoint.query_params();
-    assert!(params.is_empty());
+    assert_eq!(params, []);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn test_get_devices_without_pagination() {
     assert!(endpoint.limit.is_none());
 
     let params = endpoint.query_params();
-    assert!(params.is_empty());
+    assert_eq!(params, []);
 }
 
 #[test]

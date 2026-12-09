@@ -68,7 +68,7 @@ fn test_motion_event_frame() {
 
     let msg: WsMessage<ProtectEvent> = serde_json::from_value(json_data).unwrap();
     assert_eq!(msg.item.event_type, ProtectEventType::Motion);
-    assert!(msg.item.smart_detect_types.is_empty());
+    assert_eq!(msg.item.smart_detect_types, []);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn test_smart_detection_frame_with_null_classes() {
     .unwrap();
 
     assert_eq!(message.item.event_type, ProtectEventType::SmartDetectZone);
-    assert!(message.item.smart_detect_types.is_empty());
+    assert_eq!(message.item.smart_detect_types, []);
 }
 
 #[test]

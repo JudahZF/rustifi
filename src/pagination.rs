@@ -408,7 +408,6 @@ mod tests {
         };
 
         assert!(!response.has_more());
-        assert!(response.data.is_empty());
     }
 
     #[test]

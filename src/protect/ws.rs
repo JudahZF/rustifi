@@ -139,11 +139,8 @@ async fn connect<T>(client: &ProtectClient, endpoint: &str) -> Result<TypedWsStr
             // A rejected upgrade (bad key, wrong path) is an API error, not a socket one.
             tokio_tungstenite::tungstenite::Error::Http(response) => Error::Api {
                 status: response.status().as_u16(),
-                body: response
-                    .body()
-                    .as_deref()
-                    .map(|b| String::from_utf8_lossy(b).into_owned())
-                    .unwrap_or_default(),
+                body: String::from_utf8_lossy(response.body().as_deref().unwrap_or_default())
+                    .into_owned(),
             },
             e => Error::WebSocket(e.to_string()),
         })?;

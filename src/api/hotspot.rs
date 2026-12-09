@@ -262,7 +262,7 @@ mod tests {
     fn test_get_vouchers_no_pagination() {
         let endpoint = GetVouchers::new("site-123");
         let params = endpoint.query_params();
-        assert!(params.is_empty());
+        assert_eq!(params, []);
     }
 
     #[test]
