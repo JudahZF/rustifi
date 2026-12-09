@@ -1,4 +1,6 @@
-//! Fetch every site, then all devices, clients, and networks in each site.
+//! Fetch the sites, then all devices and clients and the first page of
+//! networks in each site. `GetSites` and `GetNetworks` take no paging
+//! parameters yet, so each returns one page (the API's default size).
 //!
 //! Environment:
 //! - `UNIFI_URL` (required), for example `https://192.168.1.1`
@@ -50,7 +52,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             );
         }
 
-        // GetNetworks returns one page; has_more() reports whether more exist.
         let networks = client.execute(&GetNetworks::new(&site.id)).await?;
         println!(
             "\nNetworks ({} of {}):",
