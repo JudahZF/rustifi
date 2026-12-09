@@ -1,37 +1,129 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
+use crate::models::EntityMetadata;
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+// The `Unknown` variants below exist only so that responses with new API
+// values still parse. Serializing one fails, so it can never reach a request.
+
 /// ACL rule action.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AclAction {
     Allow,
     Block,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Rule type (`type`) and the filters that only apply to that type.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AclRuleKind {
+    /// Match IPv4 traffic. A `None` filter matches everything.
+    #[serde(rename_all = "camelCase")]
+    Ipv4 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_filter: Option<IpAclEndpoint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        destination_filter: Option<IpAclEndpoint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol_filter: Option<Vec<AclProtocol>>,
+    },
+    /// Match traffic by MAC address within one network.
+    #[serde(rename_all = "camelCase")]
+    Mac {
+        network_id_filter: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_filter: Option<MacAclEndpoint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        destination_filter: Option<MacAclEndpoint>,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Source or destination filter of an IPv4 ACL rule.
+///
+/// `port_filter` ports are 1 to 65535. `None` matches all ports.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IpAclEndpoint {
+    #[serde(rename_all = "camelCase")]
+    IpAddressesOrSubnets {
+        ip_addresses_or_subnets: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port_filter: Option<Vec<u16>>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Networks {
+        network_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port_filter: Option<Vec<u16>>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Ports { port_filter: Vec<u16> },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Source or destination filter of a MAC ACL rule.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MacAclEndpoint {
+    /// `prefix_length` is 1 to 48. `None` matches full MAC addresses.
+    #[serde(rename_all = "camelCase")]
+    MacAddresses {
+        mac_addresses: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prefix_length: Option<u8>,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Protocol matched by an IPv4 ACL rule.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AclProtocol {
+    Tcp,
+    Udp,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Switches that enforce an ACL rule.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AclDeviceFilter {
+    #[serde(rename_all = "camelCase")]
+    Devices { device_ids: Vec<String> },
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// ACL rule.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AclRule {
     pub id: String,
     pub name: String,
     pub action: AclAction,
-    #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
-    pub order: Option<i32>,
+    /// Lower index has higher priority. Change it with [`ReorderAclRules`].
+    pub index: u32,
+    /// Rule type (`type`) and its filters.
+    #[serde(flatten)]
+    pub rule: AclRuleKind,
+    /// Only user-defined rules can be changed, deleted, or reordered.
+    pub metadata: EntityMetadata,
     #[serde(default)]
     pub description: Option<String>,
+    /// `None` means every switch on the site enforces the rule.
     #[serde(default)]
-    pub source_type: Option<String>,
-    #[serde(default)]
-    pub source_value: Option<String>,
-    #[serde(default)]
-    pub destination_type: Option<String>,
-    #[serde(default)]
-    pub destination_value: Option<String>,
+    pub enforcing_device_filter: Option<AclDeviceFilter>,
 }
 
 /// Fetch all ACL rules for a specific site.
@@ -55,7 +147,7 @@ impl Endpoint for GetAclRules {
     type Response = SiteResponse<AclRule>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules", self.site_id)
+        format!("sites/{}/acl-rules", encode_id(&self.site_id))
     }
 }
 
@@ -79,82 +171,67 @@ impl GetAclRule {
 impl Endpoint for GetAclRule {
     const PATH: &'static str = "sites/{site_id}/acl-rules/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<AclRule>;
+    type Response = AclRule;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/acl-rules/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating an ACL rule.
-#[derive(Debug, Clone, Serialize)]
+///
+/// `enabled` is always sent and defaults to `true`. The spec deprecated the
+/// rule `index`, so this request has none; use [`ReorderAclRules`] to set the
+/// order.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AclRuleRequest {
     pub name: String,
     pub action: AclAction,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<i32>,
+    pub enabled: bool,
+    /// Rule type (`type`) and its filters.
+    #[serde(flatten)]
+    pub rule: AclRuleKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_value: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub destination_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub destination_value: Option<String>,
+    pub enforcing_device_filter: Option<AclDeviceFilter>,
 }
 
 impl AclRuleRequest {
-    pub fn new(name: impl Into<String>, action: AclAction) -> Self {
+    /// Start an enabled rule.
+    pub fn new(name: impl Into<String>, action: AclAction, rule: AclRuleKind) -> Self {
         Self {
             name: name.into(),
             action,
-            enabled: None,
-            order: None,
+            enabled: true,
+            rule,
             description: None,
-            source_type: None,
-            source_value: None,
-            destination_type: None,
-            destination_value: None,
+            enforcing_device_filter: None,
         }
     }
 
+    /// Default: `true`.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = Some(enabled);
+        self.enabled = enabled;
         self
     }
 
-    pub fn order(mut self, order: i32) -> Self {
-        self.order = Some(order);
-        self
-    }
-
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    pub fn source(
-        mut self,
-        source_type: impl Into<String>,
-        source_value: impl Into<String>,
-    ) -> Self {
-        self.source_type = Some(source_type.into());
-        self.source_value = Some(source_value.into());
-        self
-    }
-
-    pub fn destination(
-        mut self,
-        dest_type: impl Into<String>,
-        dest_value: impl Into<String>,
-    ) -> Self {
-        self.destination_type = Some(dest_type.into());
-        self.destination_value = Some(dest_value.into());
+    /// Enforce the rule only on these switches. Default: every switch.
+    #[must_use]
+    pub fn enforcing_device_filter(mut self, filter: AclDeviceFilter) -> Self {
+        self.enforcing_device_filter = Some(filter);
         self
     }
 }
@@ -182,7 +259,7 @@ impl Endpoint for CreateAclRule {
     type Response = MutationResponse<AclRule>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules", self.site_id)
+        format!("sites/{}/acl-rules", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -215,7 +292,11 @@ impl Endpoint for UpdateAclRule {
     type Response = MutationResponse<AclRule>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/acl-rules/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -246,12 +327,41 @@ impl Endpoint for DeleteAclRule {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/acl-rules/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
+    }
+}
+
+/// Fetch the order of user-defined ACL rules.
+/// Endpoint: GET /v1/sites/{siteId}/acl-rules/ordering
+#[derive(Debug, Clone)]
+pub struct GetAclRuleOrdering {
+    pub site_id: String,
+}
+
+impl GetAclRuleOrdering {
+    pub fn new(site_id: impl Into<String>) -> Self {
+        Self {
+            site_id: site_id.into(),
+        }
+    }
+}
+
+impl Endpoint for GetAclRuleOrdering {
+    const PATH: &'static str = "sites/{site_id}/acl-rules/ordering";
+    const METHOD: HttpMethod = HttpMethod::Get;
+    type Response = AclRuleOrdering;
+
+    fn build_path(&self) -> String {
+        format!("sites/{}/acl-rules/ordering", encode_id(&self.site_id))
     }
 }
 
 /// Reorder ACL rules within a site.
-/// Endpoint: PUT /v1/sites/{siteId}/acl-rules/order
+/// Endpoint: PUT /v1/sites/{siteId}/acl-rules/ordering
 #[derive(Debug, Clone)]
 pub struct ReorderAclRules {
     pub site_id: String,
@@ -267,24 +377,25 @@ impl ReorderAclRules {
     }
 }
 
-#[derive(Serialize)]
+/// The order of user-defined ACL rules.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct ReorderRequest {
-    rule_ids: Vec<String>,
+pub struct AclRuleOrdering {
+    pub ordered_acl_rule_ids: Vec<String>,
 }
 
 impl Endpoint for ReorderAclRules {
-    const PATH: &'static str = "sites/{site_id}/acl-rules/order";
+    const PATH: &'static str = "sites/{site_id}/acl-rules/ordering";
     const METHOD: HttpMethod = HttpMethod::Put;
-    type Response = SiteResponse<AclRule>;
+    type Response = AclRuleOrdering;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/acl-rules/order", self.site_id)
+        format!("sites/{}/acl-rules/ordering", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(ReorderRequest {
-            rule_ids: self.rule_ids.clone(),
-        })?))
+        Ok(Some(
+            serde_json::json!({ "orderedAclRuleIds": self.rule_ids }),
+        ))
     }
 }

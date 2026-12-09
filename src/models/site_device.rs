@@ -44,7 +44,7 @@ pub enum DeviceInterface {
 
 /// Device model for the new site-scoped API.
 /// Endpoint: GET /v1/sites/{siteId}/devices
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteDevice {
     /// Unique device identifier (UUID format)

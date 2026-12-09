@@ -6,7 +6,7 @@ use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-async fn client_for(server: &MockServer) -> ProtectClient {
+fn client_for(server: &MockServer) -> ProtectClient {
     ProtectClient::new(server.uri(), "test-api-key").unwrap()
 }
 
@@ -25,7 +25,7 @@ async fn test_cameras_bare_array_and_api_key_header() {
         .mount(&server)
         .await;
 
-    let cameras = client_for(&server).await.cameras().await.unwrap();
+    let cameras = client_for(&server).cameras().await.unwrap();
     assert_eq!(cameras.len(), 2);
     assert_eq!(cameras[0].id, "cam1");
     assert_eq!(cameras[1].name, "Back");
@@ -53,7 +53,6 @@ async fn test_patch_camera_sends_only_set_fields() {
         ..Default::default()
     };
     let camera = client_for(&server)
-        .await
         .patch_camera("cam1", patch)
         .await
         .unwrap();
@@ -80,11 +79,7 @@ async fn test_snapshot_returns_binary_bytes() {
         .mount(&server)
         .await;
 
-    let bytes = client_for(&server)
-        .await
-        .snapshot("cam1", true)
-        .await
-        .unwrap();
+    let bytes = client_for(&server).snapshot("cam1", true).await.unwrap();
     assert_eq!(bytes, jpeg_bytes);
 }
 
@@ -106,7 +101,6 @@ async fn test_create_rtsps_stream_body_and_response() {
         .await;
 
     let streams = client_for(&server)
-        .await
         .create_rtsps_streams("cam1", vec![RtspsQuality::High, RtspsQuality::Low])
         .await
         .unwrap();
@@ -129,7 +123,6 @@ async fn test_delete_rtsps_stream_query_params_and_empty_body() {
         .await;
 
     client_for(&server)
-        .await
         .delete_rtsps_streams("cam1", vec![RtspsQuality::High])
         .await
         .unwrap();
@@ -147,7 +140,7 @@ async fn test_error_status_preserves_body() {
         .mount(&server)
         .await;
 
-    let err = client_for(&server).await.camera("nope").await.unwrap_err();
+    let err = client_for(&server).camera("nope").await.unwrap_err();
     match err {
         rustifi::Error::Api { status, body } => {
             assert_eq!(status, 404);
@@ -172,7 +165,7 @@ async fn test_resource_ids_are_path_encoded() {
         .mount(&server)
         .await;
 
-    let camera = client_for(&server).await.camera("a/b").await.unwrap();
+    let camera = client_for(&server).camera("a/b").await.unwrap();
     assert_eq!(camera.name, "Weird");
 }
 
@@ -188,6 +181,6 @@ async fn test_meta_info() {
         .mount(&server)
         .await;
 
-    let info = client_for(&server).await.meta_info().await.unwrap();
+    let info = client_for(&server).meta_info().await.unwrap();
     assert_eq!(info.application_version, "6.2.88");
 }

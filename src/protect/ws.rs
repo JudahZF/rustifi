@@ -84,18 +84,19 @@ where
                 }
                 Poll::Ready(Some(Ok(Message::Text(text)))) => {
                     let parsed = serde_json::from_str::<WsMessage<T>>(text.as_str())
-                        .map_err(|e| Error::Parse(format!("{}\nFrame: {}", e, text)));
+                        .map_err(|e| Error::Parse(format!("{e}\nFrame: {text}")));
                     return Poll::Ready(Some(parsed));
                 }
                 Poll::Ready(Some(Ok(Message::Close(frame)))) => {
                     self.terminated = true;
-                    let reason = frame
-                        .map(|f| format!("connection closed: {} {}", f.code, f.reason))
-                        .unwrap_or_else(|| "connection closed".to_string());
+                    let reason = frame.map_or_else(
+                        || "connection closed".to_string(),
+                        |f| format!("connection closed: {} {}", f.code, f.reason),
+                    );
                     return Poll::Ready(Some(Err(Error::WebSocket(reason))));
                 }
                 // Ping/pong/binary/raw frames carry no events; keep polling.
-                Poll::Ready(Some(Ok(_))) => continue,
+                Poll::Ready(Some(Ok(_))) => {}
                 Poll::Ready(Some(Err(e))) => {
                     self.terminated = true;
                     return Poll::Ready(Some(Err(Error::WebSocket(e.to_string()))));
@@ -111,7 +112,7 @@ async fn connect<T>(client: &ProtectClient, endpoint: &str) -> Result<TypedWsStr
         "https" | "wss" => "wss",
         _ => "ws",
     };
-    url.set_scheme(ws_scheme).map_err(|_| {
+    url.set_scheme(ws_scheme).map_err(|()| {
         Error::WebSocket(format!("cannot derive ws url from {}", client.base_url()))
     })?;
 
@@ -129,20 +130,20 @@ async fn connect<T>(client: &ProtectClient, endpoint: &str) -> Result<TypedWsStr
         .headers_mut()
         .insert("X-API-Key", client.api_key().parse()?);
 
-    let connector = if client.accepts_invalid_certs() {
-        let tls = native_tls::TlsConnector::builder()
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true)
-            .build()
-            .map_err(|e| Error::WebSocket(e.to_string()))?;
-        Some(Connector::NativeTls(tls))
-    } else {
-        None
-    };
-
-    let (inner, _response) = connect_async_tls_with_config(request, None, false, connector)
+    // Always pass the client's rustls config so tungstenite never builds its
+    // own from a process-wide crypto provider. Plain `ws://` ignores it.
+    let connector = Connector::Rustls(client.tls_config());
+    let (inner, _response) = connect_async_tls_with_config(request, None, false, Some(connector))
         .await
-        .map_err(|e| Error::WebSocket(e.to_string()))?;
+        .map_err(|e| match e {
+            // A rejected upgrade (bad key, wrong path) is an API error, not a socket one.
+            tokio_tungstenite::tungstenite::Error::Http(response) => Error::Api {
+                status: response.status().as_u16(),
+                body: String::from_utf8_lossy(response.body().as_deref().unwrap_or_default())
+                    .into_owned(),
+            },
+            e => Error::WebSocket(e.to_string()),
+        })?;
 
     Ok(TypedWsStream {
         inner,

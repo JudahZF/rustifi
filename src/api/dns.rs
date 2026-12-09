@@ -1,31 +1,108 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
+use crate::models::EntityMetadata;
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// DNS policy action.
+/// Record or forwarding rule to configure in a DNS policy request.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum DnsAction {
-    Allow,
-    Block,
+#[serde(
+    tag = "type",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase"
+)]
+pub enum DnsRecord {
+    ARecord {
+        ipv4_address: Ipv4Addr,
+        ttl_seconds: u32,
+    },
+    AaaaRecord {
+        ipv6_address: Ipv6Addr,
+        ttl_seconds: u32,
+    },
+    CnameRecord {
+        target_domain: String,
+        ttl_seconds: u32,
+    },
+    ForwardDomain {
+        ip_address: IpAddr,
+    },
+    MxRecord {
+        mail_server_domain: String,
+        priority: u16,
+    },
+    SrvRecord {
+        port: u16,
+        priority: u16,
+        protocol: String,
+        server_domain: String,
+        service: String,
+        weight: u16,
+    },
+    TxtRecord {
+        text: String,
+    },
 }
 
 /// DNS policy.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct DnsPolicy {
     pub id: String,
-    pub name: String,
-    pub action: DnsAction,
-    #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub domains: Vec<String>,
-    #[serde(default)]
-    pub categories: Vec<String>,
+    pub metadata: EntityMetadata,
+    #[serde(flatten)]
+    pub record: DnsPolicyRecord,
+}
+
+/// Record or forwarding rule returned by the controller.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "type",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase"
+)]
+pub enum DnsPolicyRecord {
+    ARecord {
+        domain: String,
+        ipv4_address: Ipv4Addr,
+        ttl_seconds: u32,
+    },
+    AaaaRecord {
+        domain: String,
+        ipv6_address: Ipv6Addr,
+        ttl_seconds: u32,
+    },
+    CnameRecord {
+        domain: String,
+        target_domain: String,
+        ttl_seconds: u32,
+    },
+    ForwardDomain {
+        domain: String,
+        ip_address: IpAddr,
+    },
+    MxRecord {
+        domain: String,
+        mail_server_domain: String,
+        priority: u16,
+    },
+    SrvRecord {
+        domain: String,
+        port: u16,
+        priority: u16,
+        protocol: String,
+        server_domain: String,
+        service: String,
+        weight: u16,
+    },
+    TxtRecord {
+        domain: String,
+        text: String,
+    },
+    #[serde(other)]
+    Unknown,
 }
 
 /// Fetch all DNS policies for a specific site.
@@ -49,7 +126,7 @@ impl Endpoint for GetDnsPolicies {
     type Response = SiteResponse<DnsPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/dns/policies", self.site_id)
+        format!("sites/{}/dns/policies", encode_id(&self.site_id))
     }
 }
 
@@ -73,58 +150,38 @@ impl GetDnsPolicy {
 impl Endpoint for GetDnsPolicy {
     const PATH: &'static str = "sites/{site_id}/dns/policies/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<DnsPolicy>;
+    type Response = DnsPolicy;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/dns/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/dns/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating a DNS policy.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DnsPolicyRequest {
-    pub name: String,
-    pub action: DnsAction,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub domains: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub categories: Option<Vec<String>>,
+    pub domain: String,
+    pub enabled: bool,
+    #[serde(flatten)]
+    pub record: DnsRecord,
 }
 
 impl DnsPolicyRequest {
-    pub fn new(name: impl Into<String>, action: DnsAction) -> Self {
+    pub fn new(domain: impl Into<String>, record: DnsRecord) -> Self {
         Self {
-            name: name.into(),
-            action,
-            enabled: None,
-            description: None,
-            domains: None,
-            categories: None,
+            domain: domain.into(),
+            enabled: true,
+            record,
         }
     }
 
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = Some(enabled);
-        self
-    }
-
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn domains(mut self, domains: Vec<String>) -> Self {
-        self.domains = Some(domains);
-        self
-    }
-
-    pub fn categories(mut self, categories: Vec<String>) -> Self {
-        self.categories = Some(categories);
+        self.enabled = enabled;
         self
     }
 }
@@ -152,7 +209,7 @@ impl Endpoint for CreateDnsPolicy {
     type Response = MutationResponse<DnsPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/dns/policies", self.site_id)
+        format!("sites/{}/dns/policies", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -189,7 +246,11 @@ impl Endpoint for UpdateDnsPolicy {
     type Response = MutationResponse<DnsPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/dns/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/dns/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -220,6 +281,10 @@ impl Endpoint for DeleteDnsPolicy {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/dns/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/dns/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }

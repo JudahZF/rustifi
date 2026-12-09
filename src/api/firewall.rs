@@ -1,7 +1,11 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
-use crate::models::firewall::{FirewallAction, FirewallPolicy, FirewallZone};
+use crate::models::firewall::{
+    ConnectionState, FirewallAction, FirewallPolicy, FirewallZone, FirewallZoneMatch,
+    IpProtocolScope, IpVersion, IpsecFilter,
+};
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 // ============================================================================
@@ -29,7 +33,7 @@ impl Endpoint for GetFirewallZones {
     type Response = SiteResponse<FirewallZone>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/zones", self.site_id)
+        format!("sites/{}/firewall/zones", encode_id(&self.site_id))
     }
 }
 
@@ -53,33 +57,32 @@ impl GetFirewallZone {
 impl Endpoint for GetFirewallZone {
     const PATH: &'static str = "sites/{site_id}/firewall/zones/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<FirewallZone>;
+    type Response = FirewallZone;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/zones/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/zones/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating a firewall zone.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallZoneRequest {
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub networks: Option<Vec<String>>,
+    /// Networks in the zone. May be empty.
+    pub network_ids: Vec<String>,
 }
 
 impl FirewallZoneRequest {
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>, network_ids: Vec<String>) -> Self {
         Self {
             name: name.into(),
-            networks: None,
+            network_ids,
         }
-    }
-
-    pub fn networks(mut self, networks: Vec<String>) -> Self {
-        self.networks = Some(networks);
-        self
     }
 }
 
@@ -106,7 +109,7 @@ impl Endpoint for CreateFirewallZone {
     type Response = MutationResponse<FirewallZone>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/zones", self.site_id)
+        format!("sites/{}/firewall/zones", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -143,7 +146,11 @@ impl Endpoint for UpdateFirewallZone {
     type Response = MutationResponse<FirewallZone>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/zones/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/zones/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -174,7 +181,11 @@ impl Endpoint for DeleteFirewallZone {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/zones/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/zones/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
@@ -203,7 +214,7 @@ impl Endpoint for GetFirewallPolicies {
     type Response = SiteResponse<FirewallPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies", self.site_id)
+        format!("sites/{}/firewall/policies", encode_id(&self.site_id))
     }
 }
 
@@ -227,106 +238,122 @@ impl GetFirewallPolicy {
 impl Endpoint for GetFirewallPolicy {
     const PATH: &'static str = "sites/{site_id}/firewall/policies/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<FirewallPolicy>;
+    type Response = FirewallPolicy;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating a firewall policy.
-#[derive(Debug, Clone, Serialize)]
+///
+/// `new` takes the fields that have no safe default. The other required
+/// fields are always sent with the default shown on their builder methods.
+/// Updates use `PUT`, which replaces the whole policy. Change the policy order
+/// with [`ReorderFirewallPolicies`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallPolicyRequest {
     pub name: String,
     pub action: FirewallAction,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_zone_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub destination_zone_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<i32>,
+    pub source: FirewallZoneMatch,
+    pub destination: FirewallZoneMatch,
+    pub enabled: bool,
+    pub ip_protocol_scope: IpProtocolScope,
+    pub logging_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub protocol: Option<String>,
+    pub connection_state_filter: Option<Vec<ConnectionState>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_addresses: Option<Vec<String>>,
+    pub ipsec_filter: Option<IpsecFilter>,
+    /// The controller treats `None` as `true`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub destination_addresses: Option<Vec<String>>,
+    pub report_flow_enabled: Option<bool>,
+    /// The spec's "Firewall schedule" object, as raw JSON. `None` means always.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_ports: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub destination_ports: Option<Vec<String>>,
+    pub schedule: Option<Value>,
 }
 
 impl FirewallPolicyRequest {
-    pub fn new(name: impl Into<String>, action: FirewallAction) -> Self {
+    /// Start an enabled policy for traffic from `source` to `destination`.
+    pub fn new(
+        name: impl Into<String>,
+        action: FirewallAction,
+        source: FirewallZoneMatch,
+        destination: FirewallZoneMatch,
+    ) -> Self {
         Self {
             name: name.into(),
             action,
-            source_zone_id: None,
-            destination_zone_id: None,
-            enabled: None,
-            order: None,
+            source,
+            destination,
+            enabled: true,
+            ip_protocol_scope: IpProtocolScope::new(IpVersion::Ipv4AndIpv6),
+            logging_enabled: false,
             description: None,
-            protocol: None,
-            source_addresses: None,
-            destination_addresses: None,
-            source_ports: None,
-            destination_ports: None,
+            connection_state_filter: None,
+            ipsec_filter: None,
+            report_flow_enabled: None,
+            schedule: None,
         }
     }
 
-    pub fn source_zone_id(mut self, zone_id: impl Into<String>) -> Self {
-        self.source_zone_id = Some(zone_id.into());
-        self
-    }
-
-    pub fn destination_zone_id(mut self, zone_id: impl Into<String>) -> Self {
-        self.destination_zone_id = Some(zone_id.into());
-        self
-    }
-
+    /// Default: `true`.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = Some(enabled);
+        self.enabled = enabled;
         self
     }
 
-    pub fn order(mut self, order: i32) -> Self {
-        self.order = Some(order);
+    /// Default: IPv4 and IPv6, all protocols.
+    #[must_use]
+    pub fn ip_protocol_scope(mut self, scope: IpProtocolScope) -> Self {
+        self.ip_protocol_scope = scope;
         self
     }
 
+    /// Send matches to the remote syslog server. Default: `false`.
+    #[must_use]
+    pub fn logging_enabled(mut self, enabled: bool) -> Self {
+        self.logging_enabled = enabled;
+        self
+    }
+
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    pub fn protocol(mut self, protocol: impl Into<String>) -> Self {
-        self.protocol = Some(protocol.into());
+    /// Match only these connection states.
+    #[must_use]
+    pub fn connection_state_filter(mut self, states: Vec<ConnectionState>) -> Self {
+        self.connection_state_filter = Some(states);
         self
     }
 
-    pub fn source_addresses(mut self, addresses: Vec<String>) -> Self {
-        self.source_addresses = Some(addresses);
+    #[must_use]
+    pub fn ipsec_filter(mut self, filter: IpsecFilter) -> Self {
+        self.ipsec_filter = Some(filter);
         self
     }
 
-    pub fn destination_addresses(mut self, addresses: Vec<String>) -> Self {
-        self.destination_addresses = Some(addresses);
+    /// Report matches in Insights Flows.
+    #[must_use]
+    pub fn report_flow_enabled(mut self, enabled: bool) -> Self {
+        self.report_flow_enabled = Some(enabled);
         self
     }
 
-    pub fn source_ports(mut self, ports: Vec<String>) -> Self {
-        self.source_ports = Some(ports);
-        self
-    }
-
-    pub fn destination_ports(mut self, ports: Vec<String>) -> Self {
-        self.destination_ports = Some(ports);
+    /// Set a raw "Firewall schedule" object.
+    #[must_use]
+    pub fn schedule(mut self, schedule: Value) -> Self {
+        self.schedule = Some(schedule);
         self
     }
 }
@@ -354,7 +381,7 @@ impl Endpoint for CreateFirewallPolicy {
     type Response = MutationResponse<FirewallPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies", self.site_id)
+        format!("sites/{}/firewall/policies", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -391,7 +418,11 @@ impl Endpoint for UpdateFirewallPolicy {
     type Response = MutationResponse<FirewallPolicy>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -422,45 +453,122 @@ impl Endpoint for DeleteFirewallPolicy {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/firewall/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
-/// Reorder firewall policies within a site.
-/// Endpoint: PUT /v1/sites/{siteId}/firewall/policies/order
+/// User-defined policy IDs on each side of the system-defined policies.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderedFirewallPolicyIds {
+    pub before_system_defined: Vec<String>,
+    pub after_system_defined: Vec<String>,
+}
+
+/// Fetch the order of user-defined firewall policies for a source and
+/// destination zone pair.
+/// Endpoint: GET /v1/sites/{siteId}/firewall/policies/ordering
+#[derive(Debug, Clone)]
+pub struct GetFirewallPolicyOrdering {
+    pub site_id: String,
+    pub source_zone_id: String,
+    pub destination_zone_id: String,
+}
+
+impl GetFirewallPolicyOrdering {
+    pub fn new(
+        site_id: impl Into<String>,
+        source_zone_id: impl Into<String>,
+        destination_zone_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            site_id: site_id.into(),
+            source_zone_id: source_zone_id.into(),
+            destination_zone_id: destination_zone_id.into(),
+        }
+    }
+}
+
+impl Endpoint for GetFirewallPolicyOrdering {
+    const PATH: &'static str = "sites/{site_id}/firewall/policies/ordering";
+    const METHOD: HttpMethod = HttpMethod::Get;
+    type Response = FirewallPolicyOrdering;
+
+    fn build_path(&self) -> String {
+        format!(
+            "sites/{}/firewall/policies/ordering",
+            encode_id(&self.site_id)
+        )
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        zone_pair_params(&self.source_zone_id, &self.destination_zone_id)
+    }
+}
+
+/// Reorder user-defined firewall policies for a source and destination zone pair.
+/// Endpoint: PUT /v1/sites/{siteId}/firewall/policies/ordering
 #[derive(Debug, Clone)]
 pub struct ReorderFirewallPolicies {
     pub site_id: String,
-    pub policy_ids: Vec<String>,
+    pub source_zone_id: String,
+    pub destination_zone_id: String,
+    pub policy_ids: OrderedFirewallPolicyIds,
 }
 
 impl ReorderFirewallPolicies {
-    pub fn new(site_id: impl Into<String>, policy_ids: Vec<String>) -> Self {
+    pub fn new(
+        site_id: impl Into<String>,
+        source_zone_id: impl Into<String>,
+        destination_zone_id: impl Into<String>,
+        policy_ids: OrderedFirewallPolicyIds,
+    ) -> Self {
         Self {
             site_id: site_id.into(),
+            source_zone_id: source_zone_id.into(),
+            destination_zone_id: destination_zone_id.into(),
             policy_ids,
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+fn zone_pair_params(source: &str, destination: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("sourceFirewallZoneId", source.to_owned()),
+        ("destinationFirewallZoneId", destination.to_owned()),
+    ]
+}
+
+/// The policy ordering for the requested zone pair.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct ReorderRequest {
-    policy_ids: Vec<String>,
+pub struct FirewallPolicyOrdering {
+    pub ordered_firewall_policy_ids: OrderedFirewallPolicyIds,
 }
 
 impl Endpoint for ReorderFirewallPolicies {
-    const PATH: &'static str = "sites/{site_id}/firewall/policies/order";
+    const PATH: &'static str = "sites/{site_id}/firewall/policies/ordering";
     const METHOD: HttpMethod = HttpMethod::Put;
-    type Response = SiteResponse<FirewallPolicy>;
+    type Response = FirewallPolicyOrdering;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/firewall/policies/order", self.site_id)
+        format!(
+            "sites/{}/firewall/policies/ordering",
+            encode_id(&self.site_id)
+        )
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        zone_pair_params(&self.source_zone_id, &self.destination_zone_id)
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(ReorderRequest {
-            policy_ids: self.policy_ids.clone(),
-        })?))
+        Ok(Some(
+            serde_json::json!({ "orderedFirewallPolicyIds": self.policy_ids }),
+        ))
     }
 }

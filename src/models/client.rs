@@ -38,7 +38,7 @@ pub struct ClientAccess {
 
 /// Client from the new site-scoped API.
 /// Endpoint: GET /v1/sites/{siteId}/clients
-#[derive(Clone, Debug, Deserialize, PartialEq, Default)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Client {
     /// Unique client identifier.
@@ -91,16 +91,14 @@ impl Client {
     pub fn is_blocked(&self) -> bool {
         self.access
             .as_ref()
-            .map(|a| a.access_type == AccessType::Blocked)
-            .unwrap_or(false)
+            .is_some_and(|a| a.access_type == AccessType::Blocked)
     }
 
     /// Check if the client is a guest.
     pub fn is_guest(&self) -> bool {
         self.access
             .as_ref()
-            .map(|a| a.access_type == AccessType::Guest)
-            .unwrap_or(false)
+            .is_some_and(|a| a.access_type == AccessType::Guest)
     }
 
     /// Get the device ID this client is connected to, if available.

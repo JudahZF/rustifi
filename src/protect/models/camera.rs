@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Fields that are not guaranteed to be present on every camera model or
 /// Protect release are `Option` — Ubiquiti adds fields per release.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Camera {
     pub id: String,
@@ -115,7 +115,7 @@ pub struct RecordingSettings {
 }
 
 /// Capabilities reported by a camera.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraFeatureFlags {
     #[serde(default)]
@@ -145,7 +145,7 @@ pub struct CameraFeatureFlags {
 /// Partial update body for `PATCH /cameras/{id}`.
 ///
 /// Only fields set to `Some` are serialized and sent.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraPatch {
     #[serde(skip_serializing_if = "Option::is_none")]

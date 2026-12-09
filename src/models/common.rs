@@ -20,7 +20,7 @@ impl fmt::Display for IpAddress {
 
 impl Default for IpAddress {
     fn default() -> Self {
-        IpAddress(Ipv4Addr::new(0, 0, 0, 0))
+        IpAddress(Ipv4Addr::UNSPECIFIED)
     }
 }
 
@@ -75,4 +75,22 @@ impl<'de> Deserialize<'de> for Timestamp {
         let n = i64::deserialize(deserializer)?;
         Ok(Timestamp(n))
     }
+}
+
+/// Who created an entity. Most write endpoints accept only user-defined ones.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Origin {
+    UserDefined,
+    SystemDefined,
+    Derived,
+    Orchestrated,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Entity metadata (`metadata`) on Network API resources.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+pub struct EntityMetadata {
+    pub origin: Origin,
 }

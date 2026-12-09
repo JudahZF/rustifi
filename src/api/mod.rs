@@ -23,3 +23,22 @@ pub mod traffic;
 pub mod wifi;
 
 pub use endpoint::Endpoint;
+
+#[cfg(any(feature = "unifi", feature = "protect"))]
+pub(crate) fn encode_id(id: &str) -> String {
+    use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+
+    const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~');
+
+    // The URL parser normalizes literal and percent-encoded dot segments.
+    // These values are invalid IDs, but must not change the requested route.
+    match id {
+        "." => "%252E".to_owned(),
+        ".." => "%252E%252E".to_owned(),
+        _ => utf8_percent_encode(id, PATH_SEGMENT).to_string(),
+    }
+}

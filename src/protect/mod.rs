@@ -7,7 +7,7 @@
 //! Enable with the `protect` cargo feature:
 //!
 //! ```toml
-//! rustifi = { version = "2", features = ["protect"] }
+//! rustifi = { version = "1", features = ["protect"] }
 //! ```
 
 pub mod api;

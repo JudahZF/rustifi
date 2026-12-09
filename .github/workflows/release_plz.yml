@@ -2,28 +2,52 @@ name: Continuous Deployment
 
 on:
     push:
-        paths:
-            - src/**
-            - Cargo.toml
         branches:
             - main
 
+# release-plz does every write (tags, release PR, crates.io) with RELEASE_PLZ_TOKEN and
+# CARGO_REGISTRY_TOKEN. RELEASE_PLZ_TOKEN is a PAT so that the release PR triggers CI.
+# The workflow GITHUB_TOKEN is only used by checkout, so it only needs read access.
+permissions:
+    contents: read
+
 jobs:
-    release-plz:
-        name: Release-plz
+    # Publish to crates.io and tag every version that is not released yet.
+    release-plz-release:
+        name: Release-plz release
         runs-on: ubuntu-latest
         steps:
-            - name: Checkout repository
-              uses: actions/checkout@v6
+            - &checkout
+              name: Checkout repository
+              uses: actions/checkout@v7
               with:
                   fetch-depth: 0
-                  token: ${{ secrets.RELEASE_PLZ_TOKEN }}
-
-            - name: Install Rust toolchain
+                  persist-credentials: false
+            - &install-rust
+              name: Install Rust toolchain
               uses: dtolnay/rust-toolchain@stable
-
             - name: Run release-plz
-              uses: MarcoIeni/release-plz-action@v0.5
+              uses: release-plz/action@v0.5
+              with:
+                  command: release
               env:
                   GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
                   CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+    # Open or update the release PR with the next version and changelog.
+    release-plz-pr:
+        name: Release-plz PR
+        runs-on: ubuntu-latest
+        # Queue runs instead of cancelling them, so only one run edits the release PR at a time.
+        concurrency:
+            group: release-plz-${{ github.ref }}
+            cancel-in-progress: false
+        steps:
+            - *checkout
+            - *install-rust
+            - name: Run release-plz
+              uses: release-plz/action@v0.5
+              with:
+                  command: release-pr
+              env:
+                  GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}

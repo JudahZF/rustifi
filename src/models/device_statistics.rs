@@ -47,7 +47,7 @@ pub struct DeviceStatistics {
 }
 
 /// Uplink statistics showing transmit and receive rates.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatisticsUplink {
     /// Transmit rate in bits per second.
@@ -73,7 +73,7 @@ pub struct StatisticsInterfaces {
 #[serde(rename_all = "camelCase")]
 pub struct RadioStatistics {
     /// Radio frequency in GHz (e.g., 2.4 or 5.0).
-    #[serde(default)]
+    #[serde(default, rename = "frequencyGHz", alias = "frequencyGhz")]
     pub frequency_ghz: Option<f64>,
 
     /// Percentage of transmission retries.
@@ -91,37 +91,41 @@ impl DeviceStatistics {
         let secs = secs % 60;
 
         if days > 0 {
-            format!("{}d {}h {}m {}s", days, hours, mins, secs)
+            format!("{days}d {hours}h {mins}m {secs}s")
         } else if hours > 0 {
-            format!("{}h {}m {}s", hours, mins, secs)
+            format!("{hours}h {mins}m {secs}s")
         } else if mins > 0 {
-            format!("{}m {}s", mins, secs)
+            format!("{mins}m {secs}s")
         } else {
-            format!("{}s", secs)
+            format!("{secs}s")
         }
     }
 
     /// Returns the total uplink throughput (tx + rx) in bits per second.
+    /// Returns `None` if uplink statistics are missing. The sum saturates at `u64::MAX`.
     pub fn total_uplink_bps(&self) -> Option<u64> {
-        self.uplink.as_ref().map(|u| u.tx_rate_bps + u.rx_rate_bps)
+        self.uplink
+            .as_ref()
+            .map(|u| u.tx_rate_bps.saturating_add(u.rx_rate_bps))
     }
 
     /// Returns true if the device has radio interfaces.
     pub fn has_radios(&self) -> bool {
         self.interfaces
             .as_ref()
-            .map(|i| !i.radios.is_empty())
-            .unwrap_or(false)
+            .is_some_and(|i| !i.radios.is_empty())
     }
 }
 
 impl StatisticsUplink {
     /// Returns the transmit rate in megabits per second.
+    #[allow(clippy::cast_precision_loss)]
     pub fn tx_rate_mbps(&self) -> f64 {
         self.tx_rate_bps as f64 / 1_000_000.0
     }
 
     /// Returns the receive rate in megabits per second.
+    #[allow(clippy::cast_precision_loss)]
     pub fn rx_rate_mbps(&self) -> f64 {
         self.rx_rate_bps as f64 / 1_000_000.0
     }

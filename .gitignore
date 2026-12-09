@@ -7,10 +7,6 @@
 **/*.rs.bk
 
 
-# Added by cargo
-
-/target
-
 .venv
 test.py
 
@@ -21,6 +17,7 @@ samples
 *_Example.json
 *_Example_*.json
 
-main.rs
+# Scratch file at the repo root only (examples need their src/main.rs)
+/main.rs
 
 .DS_Store

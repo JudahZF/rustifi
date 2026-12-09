@@ -3,7 +3,7 @@ use crate::models::common::MacAddress;
 use serde::{Deserialize, Serialize};
 
 /// A Protect floodlight as returned by `GET /lights` and `GET /lights/{id}`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Light {
     pub id: String,
@@ -58,7 +58,7 @@ pub struct LightDeviceSettings {
 }
 
 /// Partial update body for `PATCH /lights/{id}`.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LightPatch {
     #[serde(skip_serializing_if = "Option::is_none")]

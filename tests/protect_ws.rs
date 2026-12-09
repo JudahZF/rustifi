@@ -21,14 +21,13 @@ async fn spawn_ws_server(frames: Vec<Message>) -> String {
         let _ = ws.close(None).await;
     });
 
-    format!("http://{}", addr)
+    format!("http://{addr}")
 }
 
 fn event_frame(event_type: &str) -> Message {
     Message::Text(
         format!(
-            r#"{{"type":"add","item":{{"id":"e1","modelKey":"event","type":"{}","start":1748517571853,"device":"cam1","smartDetectTypes":[]}}}}"#,
-            event_type
+            r#"{{"type":"add","item":{{"id":"e1","modelKey":"event","type":"{event_type}","start":1748517571853,"device":"cam1","smartDetectTypes":[]}}}}"#
         )
         .into(),
     )

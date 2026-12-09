@@ -230,14 +230,14 @@ fn test_nvr_deserialization() {
         "name": "Dream Machine Pro",
         "mac": "74ACB9111111",
         "version": "5.3.41",
-        "uptime": 123456789i64,
+        "uptime": 123_456_789_i64,
         "hardwarePlatform": "al324"
     });
 
     let nvr: Nvr = serde_json::from_value(json_data).unwrap();
     assert_eq!(nvr.name, "Dream Machine Pro");
     assert_eq!(nvr.version.as_deref(), Some("5.3.41"));
-    assert_eq!(nvr.uptime, Some(123456789));
+    assert_eq!(nvr.uptime, Some(123_456_789));
 }
 
 #[test]

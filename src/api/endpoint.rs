@@ -29,7 +29,10 @@ pub trait Endpoint {
 
     /// Return JSON body for POST/PUT/PATCH requests.
     /// Override this method when the endpoint needs a request body.
-    /// Returns `Err` if serialization fails, allowing the error to propagate.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request body cannot be serialized.
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
         Ok(None)
     }

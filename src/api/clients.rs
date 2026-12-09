@@ -1,7 +1,8 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::Client;
-use crate::response::{EmptyResponse, SiteResponse};
-use serde::Serialize;
+use crate::response::SiteResponse;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Fetch all clients for a specific site with optional pagination.
@@ -33,12 +34,14 @@ impl GetClients {
     }
 
     /// Set the offset for pagination.
+    #[must_use]
     pub fn offset(mut self, offset: usize) -> Self {
         self.offset = Some(offset);
         self
     }
 
     /// Set the limit for pagination.
+    #[must_use]
     pub fn limit(mut self, limit: usize) -> Self {
         self.limit = Some(limit);
         self
@@ -51,7 +54,7 @@ impl Endpoint for GetClients {
     type Response = SiteResponse<Client>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/clients", self.site_id)
+        format!("sites/{}/clients", encode_id(&self.site_id))
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
@@ -86,34 +89,106 @@ impl GetClient {
 impl Endpoint for GetClient {
     const PATH: &'static str = "sites/{site_id}/clients/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<Client>;
+    type Response = Client;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/clients/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/clients/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
-/// Client action types.
+/// Guest access action to perform on a client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "action", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ClientAction {
-    /// Block the client from the network.
-    Block,
-    /// Unblock a previously blocked client.
-    Unblock,
-    /// Force the client to reconnect.
-    Reconnect,
+    /// Grant guest network access with optional limits.
+    AuthorizeGuestAccess(GuestAccessLimits),
+    /// Revoke guest network access.
+    UnauthorizeGuestAccess,
 }
 
-/// Request body for client actions.
-#[derive(Debug, Clone, Serialize)]
+/// Limits for a guest authorization. Use the default to omit all overrides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ClientActionRequest {
-    action: ClientAction,
+pub struct GuestAccessLimits {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_limit_minutes: Option<u64>,
+    #[serde(
+        rename = "dataUsageLimitMBytes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub data_usage_limit_mbytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rx_rate_limit_kbps: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tx_rate_limit_kbps: Option<u64>,
 }
 
-/// Execute an action on a client (block, unblock, reconnect).
-/// Endpoint: POST /v1/sites/{siteId}/clients/{id}/action
+/// Result of granting or revoking guest network access.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "action",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase"
+)]
+pub enum ClientActionResponse {
+    AuthorizeGuestAccess {
+        granted_authorization: GuestAuthorization,
+        #[serde(default)]
+        revoked_authorization: Option<GuestAuthorization>,
+    },
+    UnauthorizeGuestAccess {
+        revoked_authorization: GuestAuthorization,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+/// How the client obtained its guest authorization.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GuestAuthorizationMethod {
+    Voucher,
+    Api,
+    Other,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Details of a granted or revoked guest authorization.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestAuthorization {
+    pub authorization_method: GuestAuthorizationMethod,
+    pub authorized_at: String,
+    pub expires_at: String,
+    #[serde(default, rename = "dataUsageLimitMBytes")]
+    pub data_usage_limit_mbytes: Option<i64>,
+    #[serde(default)]
+    pub rx_rate_limit_kbps: Option<i64>,
+    #[serde(default)]
+    pub tx_rate_limit_kbps: Option<i64>,
+    #[serde(default)]
+    pub voucher_id: Option<String>,
+    #[serde(default)]
+    pub usage: Option<GuestAuthorizationUsage>,
+}
+
+/// Traffic and duration recorded for a guest authorization.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestAuthorizationUsage {
+    pub bytes: i64,
+    pub duration_sec: i64,
+    pub rx_bytes: i64,
+    pub tx_bytes: i64,
+}
+
+/// Grant or revoke guest network access on a client.
+/// Endpoint: POST /v1/sites/{siteId}/clients/{clientId}/actions
 #[derive(Debug, Clone)]
 pub struct ExecuteClientAction {
     pub site_id: String,
@@ -134,34 +209,42 @@ impl ExecuteClientAction {
         }
     }
 
-    /// Create a block action for a client.
-    pub fn block(site_id: impl Into<String>, client_id: impl Into<String>) -> Self {
-        Self::new(site_id, client_id, ClientAction::Block)
+    /// Create an action that grants guest access to a client.
+    pub fn authorize_guest_access(
+        site_id: impl Into<String>,
+        client_id: impl Into<String>,
+        limits: GuestAccessLimits,
+    ) -> Self {
+        Self::new(
+            site_id,
+            client_id,
+            ClientAction::AuthorizeGuestAccess(limits),
+        )
     }
 
-    /// Create an unblock action for a client.
-    pub fn unblock(site_id: impl Into<String>, client_id: impl Into<String>) -> Self {
-        Self::new(site_id, client_id, ClientAction::Unblock)
-    }
-
-    /// Create a reconnect action for a client.
-    pub fn reconnect(site_id: impl Into<String>, client_id: impl Into<String>) -> Self {
-        Self::new(site_id, client_id, ClientAction::Reconnect)
+    /// Create an action that revokes guest access from a client.
+    pub fn unauthorize_guest_access(
+        site_id: impl Into<String>,
+        client_id: impl Into<String>,
+    ) -> Self {
+        Self::new(site_id, client_id, ClientAction::UnauthorizeGuestAccess)
     }
 }
 
 impl Endpoint for ExecuteClientAction {
-    const PATH: &'static str = "sites/{site_id}/clients/{client_id}/action";
+    const PATH: &'static str = "sites/{site_id}/clients/{client_id}/actions";
     const METHOD: HttpMethod = HttpMethod::Post;
-    type Response = EmptyResponse;
+    type Response = ClientActionResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/clients/{}/action", self.site_id, self.client_id)
+        format!(
+            "sites/{}/clients/{}/actions",
+            encode_id(&self.site_id),
+            encode_id(&self.client_id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(ClientActionRequest {
-            action: self.action,
-        })?))
+        Ok(Some(serde_json::to_value(self.action)?))
     }
 }

@@ -3,7 +3,7 @@ use crate::models::common::MacAddress;
 use serde::{Deserialize, Serialize};
 
 /// A Protect chime as returned by `GET /chimes` and `GET /chimes/{id}`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Chime {
     pub id: String,
@@ -42,7 +42,7 @@ pub struct RingSetting {
 }
 
 /// Partial update body for `PATCH /chimes/{id}`.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChimePatch {
     #[serde(skip_serializing_if = "Option::is_none")]

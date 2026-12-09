@@ -84,7 +84,10 @@ impl UnifiFetcher {
 
     /// Fetch ALL devices using automatic pagination
     pub async fn fetch_all_devices(&self, site_id: &str) -> Result<(), Box<dyn std::error::Error>> {
-        println!("\n=== Fetching all devices for site {} (with pagination) ===", site_id);
+        println!(
+            "\n=== Fetching all devices for site {} (with pagination) ===",
+            site_id
+        );
 
         let devices = self.client.fetch_all_devices(site_id).await?;
 
@@ -247,10 +250,7 @@ impl UnifiFetcher {
         &self,
         site_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        println!(
-            "\n=== Client Stats by Device for site {} ===",
-            site_id
-        );
+        println!("\n=== Client Stats by Device for site {} ===", site_id);
 
         let stats = self.client.fetch_client_stats_by_device(site_id).await?;
 
@@ -263,7 +263,7 @@ impl UnifiFetcher {
 
         // Sort by total clients descending
         let mut stats_vec: Vec<_> = stats.iter().collect();
-        stats_vec.sort_by(|a, b| b.1.total_clients.cmp(&a.1.total_clients));
+        stats_vec.sort_by_key(|(_, s)| std::cmp::Reverse(s.total_clients));
 
         for (device_id, device_stats) in stats_vec {
             print_device_client_stats(device_id, device_stats);
@@ -386,7 +386,6 @@ impl UnifiFetcher {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub async fn fetch_device_statistics(
         &self,
         site_id: &str,
@@ -419,7 +418,7 @@ fn print_device(device: &rustifi::models::SiteDevice) {
     println!("  State: {:?}", device.state);
 
     if let Some(ref ip) = device.ip_address {
-        println!("  IP: {}", ip.as_str());
+        println!("  IP: {}", ip);
     }
 
     if let Some(ref version) = device.firmware_version {
@@ -471,7 +470,7 @@ fn print_client(client: &rustifi::models::Client) {
     }
 
     if let Some(ref ip) = client.ip_address {
-        println!("  IP: {}", ip.as_str());
+        println!("  IP: {}", ip);
     }
 
     println!("  Type: {:?}", client.client_type);
@@ -485,7 +484,6 @@ fn print_client(client: &rustifi::models::Client) {
         println!("  Access: {:?}", access.access_type);
     }
 
-    // NEW: Show the device the client is connected to
     if let Some(device_id) = client.device_id() {
         println!("  Connected to Device: {}", device_id);
     }
@@ -505,10 +503,7 @@ fn print_device_client_stats(device_id: &str, stats: &DeviceClientStats) {
     println!("  Wireless: {}", stats.wireless_clients);
     println!("  Wired: {}", stats.wired_clients);
     println!("  Guests: {}", stats.guest_clients);
-    println!(
-        "  Non-Guest: {}",
-        stats.non_guest_clients()
-    );
+    println!("  Non-Guest: {}", stats.non_guest_clients());
 }
 
 fn print_device_with_info(device_info: &DeviceWithInfo) {
@@ -572,19 +567,9 @@ fn print_network(network: &rustifi::api::networks::Network) {
     println!("  Name: {}", network.name);
     println!("  Enabled: {}", network.enabled);
 
-    if let Some(ref vlan_id) = network.vlan_id {
-        println!("  VLAN ID: {}", vlan_id);
-    }
-
-    if let Some(ref management) = network.management {
-        println!("  Management: {:?}", management);
-    }
-
-    if let Some(ref metadata) = network.metadata {
-        if let Some(ref origin) = metadata.origin {
-            println!("  Origin: {:?}", origin);
-        }
-    }
+    println!("  VLAN ID: {}", network.vlan_id);
+    println!("  Management: {:?}", network.management);
+    println!("  Origin: {:?}", network.metadata.origin);
 }
 
 fn print_device_statistics(stats: &rustifi::models::DeviceStatistics) {
@@ -654,7 +639,7 @@ fn print_device_details(device: &rustifi::models::DeviceDetails) {
     println!("  ID: {}", device.id);
     println!("  Name: {}", device.name);
     println!("  MAC: {}", device.mac_address.as_str());
-    println!("  IP: {}", device.ip_address.as_str());
+    println!("  IP: {}", device.ip_address);
     println!("  Model: {}", device.model);
     println!("  State: {}", device.state);
     println!("  Supported: {}", device.supported);

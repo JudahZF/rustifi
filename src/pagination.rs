@@ -27,11 +27,11 @@
 
 use crate::api::clients::GetClients;
 use crate::api::devices::GetDevices;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::models::{Client, SiteDevice};
 use crate::response::SiteResponse;
 use crate::UnifiClient;
-use futures::stream::Stream;
+use futures::stream::{Stream, TryStreamExt};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -42,155 +42,71 @@ pub const DEFAULT_PAGE_SIZE: usize = 100;
 type PageFuture<'a, T> =
     Pin<Box<dyn std::future::Future<Output = Result<SiteResponse<T>>> + Send + 'a>>;
 
+type FetchPage<'a, T> = fn(&'a UnifiClient, &str, usize, usize) -> PageFuture<'a, T>;
+
 /// A stream that yields pages of items from a paginated endpoint.
 pub struct PageStream<'a, T> {
     client: &'a UnifiClient,
     site_id: String,
-    offset: usize,
+    next_offset: Option<usize>,
     limit: usize,
-    total_count: Option<usize>,
-    done: bool,
-    // Store the future for the current page fetch
+    fetch_page: FetchPage<'a, T>,
     pending_future: Option<PageFuture<'a, T>>,
 }
 
-impl<'a> PageStream<'a, Client> {
-    /// Create a new stream for clients.
-    pub(crate) fn clients(client: &'a UnifiClient, site_id: impl Into<String>) -> Self {
+impl<'a, T> PageStream<'a, T> {
+    fn new(client: &'a UnifiClient, site_id: &str, fetch_page: FetchPage<'a, T>) -> Self {
         Self {
             client,
-            site_id: site_id.into(),
-            offset: 0,
+            site_id: site_id.to_owned(),
+            next_offset: Some(0),
             limit: DEFAULT_PAGE_SIZE,
-            total_count: None,
-            done: false,
+            fetch_page,
             pending_future: None,
         }
     }
 
-    /// Set the page size (limit).
-    /// A size of 0 is normalized to 1 to prevent empty page requests.
+    /// Set the page size. A size of 0 is normalized to 1.
+    #[must_use]
     pub fn page_size(mut self, size: usize) -> Self {
-        self.limit = if size == 0 { 1 } else { size };
+        self.limit = size.max(1);
         self
     }
-}
 
-impl<'a> PageStream<'a, SiteDevice> {
-    /// Create a new stream for devices.
-    pub(crate) fn devices(client: &'a UnifiClient, site_id: impl Into<String>) -> Self {
-        Self {
-            client,
-            site_id: site_id.into(),
-            offset: 0,
-            limit: DEFAULT_PAGE_SIZE,
-            total_count: None,
-            done: false,
-            pending_future: None,
-        }
-    }
-
-    /// Set the page size (limit).
-    /// A size of 0 is normalized to 1 to prevent empty page requests.
-    pub fn page_size(mut self, size: usize) -> Self {
-        self.limit = if size == 0 { 1 } else { size };
-        self
+    async fn collect_items(self) -> Result<Vec<T>> {
+        self.try_fold(Vec::new(), |mut items, page| {
+            items.extend(page);
+            std::future::ready(Ok(items))
+        })
+        .await
     }
 }
 
-impl<'a> Stream for PageStream<'a, Client> {
-    type Item = Result<Vec<Client>>;
+impl<T> Stream for PageStream<'_, T> {
+    type Item = Result<Vec<T>>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self.done {
+        let Some(offset) = self.next_offset else {
             return Poll::Ready(None);
-        }
+        };
+        let this = &mut *self;
+        let future = this.pending_future.get_or_insert_with(|| {
+            (this.fetch_page)(this.client, &this.site_id, offset, this.limit)
+        });
+        let result = std::task::ready!(future.as_mut().poll(cx));
+        this.pending_future = None;
+        this.next_offset = None;
 
-        // If we have a known total and we've fetched everything, we're done
-        if self.total_count.is_some_and(|total| self.offset >= total) {
-            self.done = true;
-            return Poll::Ready(None);
-        }
-
-        // If there's no pending future, create one
-        if self.pending_future.is_none() {
-            let endpoint = GetClients::with_pagination(&self.site_id, self.offset, self.limit);
-            let client = self.client;
-            self.pending_future = Some(Box::pin(async move { client.execute(&endpoint).await }));
-        }
-
-        // Poll the pending future
-        let future = self.pending_future.as_mut().unwrap();
-        match future.as_mut().poll(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(result) => {
-                self.pending_future = None;
-                match result {
-                    Ok(response) => {
-                        self.total_count = Some(response.total_count);
-                        self.offset = response.next_offset().unwrap_or(self.offset + self.limit);
-
-                        if response.data.is_empty() || !response.has_more() {
-                            self.done = true;
-                        }
-
-                        Poll::Ready(Some(Ok(response.data)))
-                    }
-                    Err(e) => {
-                        self.done = true;
-                        Poll::Ready(Some(Err(e)))
-                    }
-                }
+        Poll::Ready(Some(result.and_then(|response| {
+            if !response.data.is_empty() && response.offset != offset {
+                return Err(Error::Pagination {
+                    requested: offset,
+                    received: response.offset,
+                });
             }
-        }
-    }
-}
-
-impl<'a> Stream for PageStream<'a, SiteDevice> {
-    type Item = Result<Vec<SiteDevice>>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self.done {
-            return Poll::Ready(None);
-        }
-
-        // If we have a known total and we've fetched everything, we're done
-        if self.total_count.is_some_and(|total| self.offset >= total) {
-            self.done = true;
-            return Poll::Ready(None);
-        }
-
-        // If there's no pending future, create one
-        if self.pending_future.is_none() {
-            let endpoint = GetDevices::with_pagination(&self.site_id, self.offset, self.limit);
-            let client = self.client;
-            self.pending_future = Some(Box::pin(async move { client.execute(&endpoint).await }));
-        }
-
-        // Poll the pending future
-        let future = self.pending_future.as_mut().unwrap();
-        match future.as_mut().poll(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(result) => {
-                self.pending_future = None;
-                match result {
-                    Ok(response) => {
-                        self.total_count = Some(response.total_count);
-                        self.offset = response.next_offset().unwrap_or(self.offset + self.limit);
-
-                        if response.data.is_empty() || !response.has_more() {
-                            self.done = true;
-                        }
-
-                        Poll::Ready(Some(Ok(response.data)))
-                    }
-                    Err(e) => {
-                        self.done = true;
-                        Poll::Ready(Some(Err(e)))
-                    }
-                }
-            }
-        }
+            this.next_offset = response.next_offset();
+            Ok(response.data)
+        })))
     }
 }
 
@@ -199,7 +115,12 @@ impl UnifiClient {
     /// Fetch all clients for a site, automatically handling pagination.
     ///
     /// This method fetches all pages sequentially and returns a complete list.
-    /// For large datasets, consider using `stream_clients()` instead.
+    /// For large datasets, consider using `stream_clients()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails, a response cannot be parsed, or a
+    /// nonempty page has an unexpected offset.
     ///
     /// # Example
     ///
@@ -213,32 +134,18 @@ impl UnifiClient {
     /// # }
     /// ```
     pub async fn fetch_all_clients(&self, site_id: &str) -> Result<Vec<Client>> {
-        let mut all_items = Vec::new();
-        let mut offset = 0;
-
-        loop {
-            let endpoint = GetClients::with_pagination(site_id, offset, DEFAULT_PAGE_SIZE);
-            let response = self.execute(&endpoint).await?;
-
-            let has_more = response.has_more();
-            let next_offset = response.next_offset().unwrap_or(offset + DEFAULT_PAGE_SIZE);
-
-            all_items.extend(response.data);
-
-            if !has_more {
-                break;
-            }
-
-            offset = next_offset;
-        }
-
-        Ok(all_items)
+        self.stream_clients(site_id).collect_items().await
     }
 
     /// Fetch all devices for a site, automatically handling pagination.
     ///
     /// This method fetches all pages sequentially and returns a complete list.
-    /// For large datasets, consider using `stream_devices()` instead.
+    /// For large datasets, consider using `stream_devices()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails, a response cannot be parsed, or a
+    /// nonempty page has an unexpected offset.
     ///
     /// # Example
     ///
@@ -252,26 +159,7 @@ impl UnifiClient {
     /// # }
     /// ```
     pub async fn fetch_all_devices(&self, site_id: &str) -> Result<Vec<SiteDevice>> {
-        let mut all_items = Vec::new();
-        let mut offset = 0;
-
-        loop {
-            let endpoint = GetDevices::with_pagination(site_id, offset, DEFAULT_PAGE_SIZE);
-            let response = self.execute(&endpoint).await?;
-
-            let has_more = response.has_more();
-            let next_offset = response.next_offset().unwrap_or(offset + DEFAULT_PAGE_SIZE);
-
-            all_items.extend(response.data);
-
-            if !has_more {
-                break;
-            }
-
-            offset = next_offset;
-        }
-
-        Ok(all_items)
+        self.stream_devices(site_id).collect_items().await
     }
 
     /// Create a stream that yields pages of clients.
@@ -299,7 +187,10 @@ impl UnifiClient {
     /// # }
     /// ```
     pub fn stream_clients(&self, site_id: &str) -> PageStream<'_, Client> {
-        PageStream::clients(self, site_id)
+        PageStream::new(self, site_id, |client, site_id, offset, limit| {
+            let endpoint = GetClients::with_pagination(site_id, offset, limit);
+            Box::pin(async move { client.execute(&endpoint).await })
+        })
     }
 
     /// Create a stream that yields pages of devices.
@@ -327,7 +218,10 @@ impl UnifiClient {
     /// # }
     /// ```
     pub fn stream_devices(&self, site_id: &str) -> PageStream<'_, SiteDevice> {
-        PageStream::devices(self, site_id)
+        PageStream::new(self, site_id, |client, site_id, offset, limit| {
+            let endpoint = GetDevices::with_pagination(site_id, offset, limit);
+            Box::pin(async move { client.execute(&endpoint).await })
+        })
     }
 }
 
@@ -346,7 +240,7 @@ mod tests {
     #[test]
     fn test_site_response_has_more_with_remaining_pages() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 10],
             offset: 0,
             limit: 10,
             count: 10,
@@ -358,7 +252,7 @@ mod tests {
     #[test]
     fn test_site_response_has_more_on_last_page() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 10],
             offset: 90,
             limit: 10,
             count: 10,
@@ -370,7 +264,7 @@ mod tests {
     #[test]
     fn test_site_response_has_more_partial_last_page() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 5],
             offset: 95,
             limit: 10,
             count: 5,
@@ -382,7 +276,7 @@ mod tests {
     #[test]
     fn test_site_response_next_offset_with_more_pages() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 10],
             offset: 0,
             limit: 10,
             count: 10,
@@ -394,7 +288,7 @@ mod tests {
     #[test]
     fn test_site_response_next_offset_on_last_page() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 10],
             offset: 90,
             limit: 10,
             count: 10,
@@ -416,24 +310,12 @@ mod tests {
     }
 
     #[test]
-    fn test_site_response_next_offset_uses_limit_when_available() {
+    fn test_site_response_next_offset_uses_received_items_when_limit_zero() {
         let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
-            offset: 0,
-            limit: 25,
-            count: 10,
-            total_count: 100,
-        };
-        assert_eq!(response.next_offset(), Some(25));
-    }
-
-    #[test]
-    fn test_site_response_next_offset_uses_count_when_limit_zero() {
-        let response: SiteResponse<String> = SiteResponse {
-            data: vec!["item1".to_string()],
+            data: vec!["item1".to_string(); 10],
             offset: 0,
             limit: 0,
-            count: 10,
+            count: 0,
             total_count: 100,
         };
         assert_eq!(response.next_offset(), Some(10));
@@ -526,7 +408,6 @@ mod tests {
         };
 
         assert!(!response.has_more());
-        assert!(response.data.is_empty());
     }
 
     #[test]

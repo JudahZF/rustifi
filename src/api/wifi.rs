@@ -1,8 +1,12 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
-use crate::models::wifi::{WifiBroadcast, WifiSecurity};
+use crate::models::wifi::{
+    StandardWifiSettings, WifiBroadcast, WifiBroadcastDetails, WifiBroadcastKind,
+    WifiNetworkReference, WifiSecurityConfiguration,
+};
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Fetch all WiFi broadcasts (SSIDs) for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/wifi/broadcasts
@@ -25,7 +29,7 @@ impl Endpoint for GetWifiBroadcasts {
     type Response = SiteResponse<WifiBroadcast>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wifi/broadcasts", self.site_id)
+        format!("sites/{}/wifi/broadcasts", encode_id(&self.site_id))
     }
 }
 
@@ -49,72 +53,142 @@ impl GetWifiBroadcast {
 impl Endpoint for GetWifiBroadcast {
     const PATH: &'static str = "sites/{site_id}/wifi/broadcasts/{id}";
     const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<WifiBroadcast>;
+    type Response = WifiBroadcastDetails;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wifi/broadcasts/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/wifi/broadcasts/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
 /// Request body for creating or updating a WiFi broadcast.
-#[derive(Debug, Clone, Serialize)]
+///
+/// `new` takes the fields that have no safe default. Every other required
+/// field is always sent with the default shown on its builder method: the
+/// broadcast is `STANDARD` on 2.4 GHz and 5 GHz, enabled, and every other flag
+/// is off. Updates use `PUT`, which replaces the whole broadcast, so set every
+/// field you want to keep.
+///
+/// `extra` holds fields this crate does not model (for example
+/// `hotspotConfiguration` or `blackoutScheduleConfiguration`). They are merged
+/// into the top level of the JSON body; do not repeat a modeled field there.
+// The bools are independent API flags, not states.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiBroadcastRequest {
+    /// The SSID.
     pub name: String,
-    pub ssid: String,
+    /// Broadcast type (`type`) and its type-specific settings.
+    #[serde(flatten)]
+    pub kind: WifiBroadcastKind,
+    pub security_configuration: WifiSecurityConfiguration,
+    pub enabled: bool,
+    pub hide_name: bool,
+    pub client_isolation_enabled: bool,
+    pub multicast_to_unicast_conversion_enabled: bool,
+    pub uapsd_enabled: bool,
+    #[serde(rename = "channel2gLockedTo6")]
+    pub channel_2g_locked_to_6: bool,
+    #[serde(rename = "dtimPeriod2gLockedTo3")]
+    pub dtim_period_2g_locked_to_3: bool,
+    /// Network for clients. `None` lets the controller choose.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub security: Option<WifiSecurity>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub passphrase: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vlan_id: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hide_ssid: Option<bool>,
+    pub network: Option<WifiNetworkReference>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl WifiBroadcastRequest {
-    /// Create a new WiFi broadcast request with required fields.
-    pub fn new(name: impl Into<String>, ssid: impl Into<String>) -> Self {
+    /// Start a `STANDARD`, enabled broadcast with the given SSID and security.
+    pub fn new(name: impl Into<String>, security_configuration: WifiSecurityConfiguration) -> Self {
         Self {
             name: name.into(),
-            ssid: ssid.into(),
-            enabled: None,
-            security: None,
-            passphrase: None,
-            vlan_id: None,
-            hide_ssid: None,
+            kind: WifiBroadcastKind::Standard(StandardWifiSettings::default()),
+            security_configuration,
+            enabled: true,
+            hide_name: false,
+            client_isolation_enabled: false,
+            multicast_to_unicast_conversion_enabled: false,
+            uapsd_enabled: false,
+            channel_2g_locked_to_6: false,
+            dtim_period_2g_locked_to_3: false,
+            network: None,
+            extra: Map::new(),
         }
     }
 
-    /// Set whether the broadcast is enabled.
+    /// Set the broadcast type. Default: `STANDARD` with
+    /// [`StandardWifiSettings::default`].
+    #[must_use]
+    pub fn kind(mut self, kind: WifiBroadcastKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Default: `true`.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = Some(enabled);
+        self.enabled = enabled;
         self
     }
 
-    /// Set the security type.
-    pub fn security(mut self, security: WifiSecurity) -> Self {
-        self.security = Some(security);
+    /// Hide the SSID. Default: `false`.
+    #[must_use]
+    pub fn hide_name(mut self, hide_name: bool) -> Self {
+        self.hide_name = hide_name;
         self
     }
 
-    /// Set the WPA passphrase.
-    pub fn passphrase(mut self, passphrase: impl Into<String>) -> Self {
-        self.passphrase = Some(passphrase.into());
+    /// Default: `false`.
+    #[must_use]
+    pub fn client_isolation_enabled(mut self, enabled: bool) -> Self {
+        self.client_isolation_enabled = enabled;
         self
     }
 
-    /// Set the VLAN ID.
-    pub fn vlan_id(mut self, vlan_id: i64) -> Self {
-        self.vlan_id = Some(vlan_id);
+    /// Default: `false`.
+    #[must_use]
+    pub fn multicast_to_unicast_conversion_enabled(mut self, enabled: bool) -> Self {
+        self.multicast_to_unicast_conversion_enabled = enabled;
         self
     }
 
-    /// Set whether to hide the SSID.
-    pub fn hide_ssid(mut self, hide_ssid: bool) -> Self {
-        self.hide_ssid = Some(hide_ssid);
+    /// Unscheduled Automatic Power Save Delivery. Default: `false`.
+    #[must_use]
+    pub fn uapsd_enabled(mut self, enabled: bool) -> Self {
+        self.uapsd_enabled = enabled;
+        self
+    }
+
+    /// Lock the 2.4 GHz channel to 6 on all broadcasting devices. Default: `false`.
+    #[must_use]
+    pub fn channel_2g_locked_to_6(mut self, locked: bool) -> Self {
+        self.channel_2g_locked_to_6 = locked;
+        self
+    }
+
+    /// Lock the 2.4 GHz DTIM period to 3. Default: `false`.
+    #[must_use]
+    pub fn dtim_period_2g_locked_to_3(mut self, locked: bool) -> Self {
+        self.dtim_period_2g_locked_to_3 = locked;
+        self
+    }
+
+    /// Set the network for clients.
+    #[must_use]
+    pub fn network(mut self, network: WifiNetworkReference) -> Self {
+        self.network = Some(network);
+        self
+    }
+
+    /// Add a top-level field that this crate does not model.
+    #[must_use]
+    pub fn extra_field(mut self, key: impl Into<String>, value: Value) -> Self {
+        self.extra.insert(key.into(), value);
         self
     }
 }
@@ -139,10 +213,10 @@ impl CreateWifiBroadcast {
 impl Endpoint for CreateWifiBroadcast {
     const PATH: &'static str = "sites/{site_id}/wifi/broadcasts";
     const METHOD: HttpMethod = HttpMethod::Post;
-    type Response = MutationResponse<WifiBroadcast>;
+    type Response = MutationResponse<WifiBroadcastDetails>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wifi/broadcasts", self.site_id)
+        format!("sites/{}/wifi/broadcasts", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -176,10 +250,14 @@ impl UpdateWifiBroadcast {
 impl Endpoint for UpdateWifiBroadcast {
     const PATH: &'static str = "sites/{site_id}/wifi/broadcasts/{id}";
     const METHOD: HttpMethod = HttpMethod::Put;
-    type Response = MutationResponse<WifiBroadcast>;
+    type Response = MutationResponse<WifiBroadcastDetails>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wifi/broadcasts/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/wifi/broadcasts/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -210,6 +288,10 @@ impl Endpoint for DeleteWifiBroadcast {
     type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/wifi/broadcasts/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/wifi/broadcasts/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }

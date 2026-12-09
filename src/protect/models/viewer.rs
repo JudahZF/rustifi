@@ -3,7 +3,7 @@ use crate::models::common::MacAddress;
 use serde::{Deserialize, Serialize};
 
 /// A Protect viewer (ViewPort) as returned by `GET /viewers` and `GET /viewers/{id}`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Viewer {
     pub id: String,
@@ -25,7 +25,7 @@ pub struct Viewer {
 }
 
 /// Partial update body for `PATCH /viewers/{id}`.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewerPatch {
     #[serde(skip_serializing_if = "Option::is_none")]

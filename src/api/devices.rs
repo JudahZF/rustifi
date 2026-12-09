@@ -1,3 +1,4 @@
+use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::{DeviceDetails, DeviceStatistics, SiteDevice};
 use crate::response::{EmptyResponse, MutationResponse, SiteResponse};
@@ -33,12 +34,14 @@ impl GetDevices {
     }
 
     /// Set the offset for pagination.
+    #[must_use]
     pub fn offset(mut self, offset: usize) -> Self {
         self.offset = Some(offset);
         self
     }
 
     /// Set the limit for pagination.
+    #[must_use]
     pub fn limit(mut self, limit: usize) -> Self {
         self.limit = Some(limit);
         self
@@ -51,7 +54,7 @@ impl Endpoint for GetDevices {
     type Response = SiteResponse<SiteDevice>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/devices", self.site_id)
+        format!("sites/{}/devices", encode_id(&self.site_id))
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
@@ -66,9 +69,8 @@ impl Endpoint for GetDevices {
     }
 }
 
-/// Fetch detailed information about a specific device within a site.
-/// This endpoint returns comprehensive details including physical interfaces,
-/// features, and configuration information.
+/// Fetch the interfaces, features, and configuration of an adopted device.
+///
 /// Endpoint: GET /v1/sites/{site_id}/devices/{id}
 #[derive(Debug, Clone)]
 pub struct GetDeviceDetails {
@@ -91,12 +93,16 @@ impl Endpoint for GetDeviceDetails {
     type Response = DeviceDetails;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/devices/{}", self.site_id, self.id)
+        format!(
+            "sites/{}/devices/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
     }
 }
 
-/// Fetch the latest statistics for a specific device within a site.
-/// Returns current CPU, memory, load averages, uplink rates, and radio statistics.
+/// Fetch current CPU, memory, load, uplink, and radio statistics for a device.
+///
 /// Endpoint: GET /v1/sites/{site_id}/devices/{device_id}/statistics/latest
 #[derive(Debug, Clone)]
 pub struct GetDeviceStatistics {
@@ -121,17 +127,20 @@ impl Endpoint for GetDeviceStatistics {
     fn build_path(&self) -> String {
         format!(
             "sites/{}/devices/{}/statistics/latest",
-            self.site_id, self.device_id
+            encode_id(&self.site_id),
+            encode_id(&self.device_id)
         )
     }
 }
 
 /// Pending device awaiting adoption.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingDevice {
-    pub id: String,
+    #[serde(rename = "macAddress", alias = "mac")]
     pub mac: String,
+    #[serde(default)]
+    pub adoption_target_site_ids: Vec<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -140,53 +149,80 @@ pub struct PendingDevice {
     pub ip_address: Option<String>,
 }
 
-/// Fetch pending devices awaiting adoption for a specific site.
-/// Endpoint: GET /v1/sites/{site_id}/devices/pending
-#[derive(Debug, Clone)]
+/// Fetch pending devices awaiting adoption across the console, with optional pagination.
+#[derive(Debug, Clone, Default)]
 pub struct GetPendingDevices {
-    pub site_id: String,
+    pub offset: Option<usize>,
+    pub limit: Option<usize>,
 }
 
 impl GetPendingDevices {
-    pub fn new(site_id: impl Into<String>) -> Self {
+    /// Create an endpoint that uses the controller's default page.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an endpoint with an explicit page offset and size.
+    pub fn with_pagination(offset: usize, limit: usize) -> Self {
         Self {
-            site_id: site_id.into(),
+            offset: Some(offset),
+            limit: Some(limit),
         }
+    }
+
+    /// Set the page offset.
+    #[must_use]
+    pub fn offset(mut self, offset: usize) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+
+    /// Set the page size.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
     }
 }
 
 impl Endpoint for GetPendingDevices {
-    const PATH: &'static str = "sites/{site_id}/devices/pending";
+    const PATH: &'static str = "pending-devices";
     const METHOD: HttpMethod = HttpMethod::Get;
     type Response = SiteResponse<PendingDevice>;
 
-    fn build_path(&self) -> String {
-        format!("sites/{}/devices/pending", self.site_id)
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        let mut params = vec![];
+        if let Some(offset) = self.offset {
+            params.push(("offset", offset.to_string()));
+        }
+        if let Some(limit) = self.limit {
+            params.push(("limit", limit.to_string()));
+        }
+        params
     }
 }
 
 /// Request body for adopting a device.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AdoptDeviceRequest {
+    #[serde(rename = "macAddress")]
     pub mac: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub ignore_device_limit: bool,
 }
 
 impl AdoptDeviceRequest {
     pub fn new(mac: impl Into<String>) -> Self {
         Self {
             mac: mac.into(),
-            name: None,
+            ignore_device_limit: false,
         }
     }
 
-    pub fn with_name(mac: impl Into<String>, name: impl Into<String>) -> Self {
-        Self {
-            mac: mac.into(),
-            name: Some(name.into()),
-        }
+    #[must_use]
+    pub fn ignore_device_limit(mut self, ignore: bool) -> Self {
+        self.ignore_device_limit = ignore;
+        self
     }
 }
 
@@ -210,10 +246,10 @@ impl AdoptDevice {
 impl Endpoint for AdoptDevice {
     const PATH: &'static str = "sites/{site_id}/devices";
     const METHOD: HttpMethod = HttpMethod::Post;
-    type Response = MutationResponse<SiteDevice>;
+    type Response = MutationResponse<DeviceDetails>;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/devices", self.site_id)
+        format!("sites/{}/devices", encode_id(&self.site_id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -227,10 +263,6 @@ impl Endpoint for AdoptDevice {
 pub enum DeviceAction {
     /// Restart the device.
     Restart,
-    /// Turn on locate LED to help find the device.
-    LocateOn,
-    /// Turn off locate LED.
-    LocateOff,
 }
 
 /// Request body for device actions.
@@ -240,8 +272,8 @@ struct DeviceActionRequest {
     action: DeviceAction,
 }
 
-/// Execute an action on a device (restart, locate LED).
-/// Endpoint: POST /v1/sites/{siteId}/devices/{id}/action
+/// Restart an adopted device.
+/// Endpoint: POST /v1/sites/{siteId}/devices/{id}/actions
 #[derive(Debug, Clone)]
 pub struct ExecuteDeviceAction {
     pub site_id: String,
@@ -266,25 +298,19 @@ impl ExecuteDeviceAction {
     pub fn restart(site_id: impl Into<String>, device_id: impl Into<String>) -> Self {
         Self::new(site_id, device_id, DeviceAction::Restart)
     }
-
-    /// Create a locate LED on action for a device.
-    pub fn locate_on(site_id: impl Into<String>, device_id: impl Into<String>) -> Self {
-        Self::new(site_id, device_id, DeviceAction::LocateOn)
-    }
-
-    /// Create a locate LED off action for a device.
-    pub fn locate_off(site_id: impl Into<String>, device_id: impl Into<String>) -> Self {
-        Self::new(site_id, device_id, DeviceAction::LocateOff)
-    }
 }
 
 impl Endpoint for ExecuteDeviceAction {
-    const PATH: &'static str = "sites/{site_id}/devices/{device_id}/action";
+    const PATH: &'static str = "sites/{site_id}/devices/{device_id}/actions";
     const METHOD: HttpMethod = HttpMethod::Post;
     type Response = EmptyResponse;
 
     fn build_path(&self) -> String {
-        format!("sites/{}/devices/{}/action", self.site_id, self.device_id)
+        format!(
+            "sites/{}/devices/{}/actions",
+            encode_id(&self.site_id),
+            encode_id(&self.device_id)
+        )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -307,11 +333,10 @@ pub enum PortAction {
 #[serde(rename_all = "camelCase")]
 struct PortActionRequest {
     action: PortAction,
-    port_idx: u32,
 }
 
 /// Execute an action on a device port.
-/// Endpoint: POST /v1/sites/{siteId}/devices/{id}/ports/action
+/// Endpoint: POST /v1/sites/{siteId}/devices/{id}/interfaces/ports/{portIdx}/actions
 #[derive(Debug, Clone)]
 pub struct ExecutePortAction {
     pub site_id: String,
@@ -346,21 +371,23 @@ impl ExecutePortAction {
 }
 
 impl Endpoint for ExecutePortAction {
-    const PATH: &'static str = "sites/{site_id}/devices/{device_id}/ports/action";
+    const PATH: &'static str =
+        "sites/{site_id}/devices/{device_id}/interfaces/ports/{port_idx}/actions";
     const METHOD: HttpMethod = HttpMethod::Post;
     type Response = EmptyResponse;
 
     fn build_path(&self) -> String {
         format!(
-            "sites/{}/devices/{}/ports/action",
-            self.site_id, self.device_id
+            "sites/{}/devices/{}/interfaces/ports/{}/actions",
+            encode_id(&self.site_id),
+            encode_id(&self.device_id),
+            self.port_idx
         )
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
         Ok(Some(serde_json::to_value(PortActionRequest {
             action: self.action,
-            port_idx: self.port_idx,
         })?))
     }
 }
