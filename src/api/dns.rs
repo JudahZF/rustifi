@@ -1,6 +1,6 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
-use crate::api::networks::NetworkMetadata;
+use crate::models::EntityMetadata;
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -51,7 +51,7 @@ pub enum DnsRecord {
 pub struct DnsPolicy {
     pub id: String,
     pub enabled: bool,
-    pub metadata: NetworkMetadata,
+    pub metadata: EntityMetadata,
     #[serde(flatten)]
     pub record: DnsPolicyRecord,
 }

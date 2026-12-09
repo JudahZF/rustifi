@@ -6,6 +6,7 @@
 //! still parse. Serializing an `Unknown` variant fails, so it can never reach a
 //! request body.
 
+use crate::models::EntityMetadata;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -130,6 +131,8 @@ pub struct FirewallZone {
     pub id: String,
     pub name: String,
     pub network_ids: Vec<String>,
+    /// System-defined zones accept changes to `network_ids` only.
+    pub metadata: EntityMetadata,
 }
 
 /// Firewall policy.
@@ -147,6 +150,8 @@ pub struct FirewallPolicy {
     pub logging_enabled: bool,
     /// Report matches in Insights Flows.
     pub report_flow_enabled: bool,
+    /// Only user-defined policies can be changed, deleted, or reordered.
+    pub metadata: EntityMetadata,
     /// Position in the policy order. Change it with
     /// [`ReorderFirewallPolicies`](crate::api::firewall::ReorderFirewallPolicies).
     pub index: i32,

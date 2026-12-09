@@ -1,5 +1,6 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
+use crate::models::EntityMetadata;
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,23 +15,6 @@ pub enum Management {
     Switch,
     #[serde(other)]
     Unknown,
-}
-
-/// Who created a network.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum Origin {
-    UserDefined,
-    SystemDefined,
-    Orchestrated,
-    #[serde(other)]
-    Unknown,
-}
-
-/// Network metadata.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
-pub struct NetworkMetadata {
-    pub origin: Origin,
 }
 
 /// IPv4 settings of a gateway- or switch-managed network.
@@ -88,7 +72,7 @@ pub struct Network {
     pub default: bool,
     pub vlan_id: u16,
     pub management: Management,
-    pub metadata: NetworkMetadata,
+    pub metadata: EntityMetadata,
     /// Firewall zone. Gateway networks only.
     #[serde(default)]
     pub zone_id: Option<String>,

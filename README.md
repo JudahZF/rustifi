@@ -76,8 +76,8 @@ println!("{} of {} devices", page.count, page.total_count);
 | `networks` | CRUD |
 | `wifi` | broadcasts: CRUD |
 | `hotspot` | vouchers: list, get, generate, delete |
-| `firewall` | zones: CRUD; policies: CRUD, reorder |
-| `acl` | ACL rules: CRUD, reorder |
+| `firewall` | zones: CRUD; policies: CRUD, get and set order |
+| `acl` | ACL rules: CRUD, get and set order |
 | `dns` | DNS policies: CRUD |
 | `traffic` | traffic matching lists: CRUD |
 | `resources` | read only: WANs, VPN servers, site-to-site tunnels, RADIUS profiles, device tags, DPI categories and applications, countries |
@@ -194,7 +194,7 @@ see the top of each `src/main.rs`.
 
 | Example | Shows |
 | --- | --- |
-| `examples/fetch-all` | Network: all sites, devices, clients, and networks |
+| `examples/fetch-all` | Network: sites, then all devices and clients and the first page of networks per site |
 | `examples/rustifi-cli` | Network: a CLI (`rustifi-cli --help`) |
 | `examples/protect-events` | Protect: cameras, a snapshot, and live events |
 

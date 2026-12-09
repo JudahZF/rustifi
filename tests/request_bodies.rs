@@ -28,7 +28,8 @@ fn wifi_broadcast_request_sends_type_security_and_required_flags() {
     let standard = WifiBroadcastRequest::new(
         "Home",
         WifiSecurityConfiguration::wpa2_personal("correct horse"),
-    );
+    )
+    .extra_field("hotspotConfiguration", json!({ "type": "CAPTIVE_PORTAL" }));
     assert_eq!(
         body(&CreateWifiBroadcast::new("site", standard)),
         json!({
@@ -46,6 +47,7 @@ fn wifi_broadcast_request_sends_type_security_and_required_flags() {
             "uapsdEnabled": false,
             "channel2gLockedTo6": false,
             "dtimPeriod2gLockedTo3": false,
+            "hotspotConfiguration": { "type": "CAPTIVE_PORTAL" },
         })
     );
 
@@ -65,8 +67,7 @@ fn wifi_broadcast_request_sends_type_security_and_required_flags() {
     .hide_name(true)
     .network(WifiNetworkReference::Specific {
         network_id: "net".into(),
-    })
-    .extra_field("hotspotConfiguration", json!({ "type": "CAPTIVE_PORTAL" }));
+    });
     assert_eq!(
         body(&CreateWifiBroadcast::new("site", iot)),
         json!({
@@ -85,7 +86,6 @@ fn wifi_broadcast_request_sends_type_security_and_required_flags() {
             "channel2gLockedTo6": false,
             "dtimPeriod2gLockedTo3": false,
             "network": { "type": "SPECIFIC", "networkId": "net" },
-            "hotspotConfiguration": { "type": "CAPTIVE_PORTAL" },
         })
     );
 }

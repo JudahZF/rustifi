@@ -33,7 +33,7 @@ fn test_mac_address_deserialization() {
 #[test]
 fn test_mac_address_default() {
     let mac = MacAddress::default();
-    assert!(mac.as_str().is_empty());
+    assert_eq!(mac.as_str(), "");
 }
 
 #[test]
@@ -119,6 +119,7 @@ fn wifi_broadcast_overview_and_details_parse_spec_shape() {
     let unknown: WifiBroadcast = serde_json::from_value(json!({
         "type": "NEW_TYPE", "id": "wifi", "name": "Home", "enabled": true,
         "securityConfiguration": { "type": "WPA4_PERSONAL" },
+        "metadata": { "origin": "USER_DEFINED" },
     }))
     .unwrap();
     assert_eq!(unknown.broadcast_type, WifiBroadcastType::Unknown);
@@ -133,6 +134,7 @@ fn firewall_policy_and_zone_parse_spec_shape() {
     use rustifi::models::firewall::{
         FirewallAction, FirewallPolicy, FirewallZone, FirewallZoneMatch, IpVersion,
     };
+    use rustifi::models::Origin;
 
     let policy: FirewallPolicy = serde_json::from_value(json!({
         "id": "policy", "name": "IoT to LAN", "enabled": true, "index": 3,
@@ -140,7 +142,13 @@ fn firewall_policy_and_zone_parse_spec_shape() {
         "source": { "zoneId": "iot-zone" },
         "destination": {
             "zoneId": "lan-zone",
-            "trafficFilter": { "type": "PORT", "portFilter": { "type": "PORTS", "matchOpposite": false, "items": [] } },
+            "trafficFilter": {
+                "type": "PORT",
+                "portFilter": {
+                    "type": "PORTS", "matchOpposite": false,
+                    "items": [{ "type": "PORT_NUMBER", "value": 443 }],
+                },
+            },
         },
         "ipProtocolScope": { "ipVersion": "IPV4" },
         "loggingEnabled": false, "reportFlowEnabled": true,
@@ -156,11 +164,18 @@ fn firewall_policy_and_zone_parse_spec_shape() {
     assert_eq!(policy.source, FirewallZoneMatch::new("iot-zone"));
     assert_eq!(policy.destination.zone_id, "lan-zone");
     assert_eq!(
-        policy.destination.traffic_filter.as_ref().unwrap()["type"],
-        "PORT"
+        policy.destination.traffic_filter,
+        Some(json!({
+            "type": "PORT",
+            "portFilter": {
+                "type": "PORTS", "matchOpposite": false,
+                "items": [{ "type": "PORT_NUMBER", "value": 443 }],
+            },
+        }))
     );
     assert_eq!(policy.ip_protocol_scope.ip_version, IpVersion::Ipv4);
     assert_eq!(policy.index, 3);
+    assert_eq!(policy.metadata.origin, Origin::UserDefined);
 
     let zone: FirewallZone = serde_json::from_value(json!({
         "id": "zone", "name": "Hotspot", "networkIds": [],
@@ -168,12 +183,14 @@ fn firewall_policy_and_zone_parse_spec_shape() {
     }))
     .unwrap();
     assert_eq!(zone.name, "Hotspot");
-    assert!(zone.network_ids.is_empty());
+    assert_eq!(zone.metadata.origin, Origin::SystemDefined);
+    assert_eq!(zone.network_ids, Vec::<String>::new());
 }
 
 #[test]
 fn acl_rule_parses_typed_filters_and_unknown_types() {
     use rustifi::api::acl::{AclAction, AclRule, AclRuleKind, MacAclEndpoint};
+    use rustifi::models::Origin;
 
     let rule: AclRule = serde_json::from_value(json!({
         "type": "MAC", "id": "rule", "name": "Printer", "action": "ALLOW",
@@ -183,6 +200,7 @@ fn acl_rule_parses_typed_filters_and_unknown_types() {
     }))
     .unwrap();
     assert_eq!(rule.action, AclAction::Allow);
+    assert_eq!(rule.metadata.origin, Origin::UserDefined);
     assert_eq!(
         rule.rule,
         AclRuleKind::Mac {
@@ -197,16 +215,18 @@ fn acl_rule_parses_typed_filters_and_unknown_types() {
 
     let unknown: AclRule = serde_json::from_value(json!({
         "type": "IPV6", "id": "rule", "name": "New", "action": "LOG",
-        "enabled": false, "index": 1,
+        "enabled": false, "index": 1, "metadata": { "origin": "DERIVED" },
     }))
     .unwrap();
     assert_eq!(unknown.action, AclAction::Unknown);
     assert_eq!(unknown.rule, AclRuleKind::Unknown);
+    assert_eq!(unknown.metadata.origin, Origin::Derived);
 }
 
 #[test]
 fn network_parses_spec_overview_and_details() {
-    use rustifi::api::networks::{Ipv4Configuration, Management, Network, Origin};
+    use rustifi::api::networks::{Ipv4Configuration, Management, Network};
+    use rustifi::models::Origin;
     use std::net::Ipv4Addr;
 
     let overview: Network = serde_json::from_value(json!({

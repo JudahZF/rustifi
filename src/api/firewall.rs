@@ -469,7 +469,49 @@ pub struct OrderedFirewallPolicyIds {
     pub after_system_defined: Vec<String>,
 }
 
+/// Fetch the order of user-defined firewall policies for a source and
+/// destination zone pair.
+/// Endpoint: GET /v1/sites/{siteId}/firewall/policies/ordering
+#[derive(Debug, Clone)]
+pub struct GetFirewallPolicyOrdering {
+    pub site_id: String,
+    pub source_zone_id: String,
+    pub destination_zone_id: String,
+}
+
+impl GetFirewallPolicyOrdering {
+    pub fn new(
+        site_id: impl Into<String>,
+        source_zone_id: impl Into<String>,
+        destination_zone_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            site_id: site_id.into(),
+            source_zone_id: source_zone_id.into(),
+            destination_zone_id: destination_zone_id.into(),
+        }
+    }
+}
+
+impl Endpoint for GetFirewallPolicyOrdering {
+    const PATH: &'static str = "sites/{site_id}/firewall/policies/ordering";
+    const METHOD: HttpMethod = HttpMethod::Get;
+    type Response = FirewallPolicyOrdering;
+
+    fn build_path(&self) -> String {
+        format!(
+            "sites/{}/firewall/policies/ordering",
+            encode_id(&self.site_id)
+        )
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        zone_pair_params(&self.source_zone_id, &self.destination_zone_id)
+    }
+}
+
 /// Reorder user-defined firewall policies for a source and destination zone pair.
+/// Endpoint: PUT /v1/sites/{siteId}/firewall/policies/ordering
 #[derive(Debug, Clone)]
 pub struct ReorderFirewallPolicies {
     pub site_id: String,
@@ -494,7 +536,14 @@ impl ReorderFirewallPolicies {
     }
 }
 
-/// The updated policy ordering for the requested zone pair.
+fn zone_pair_params(source: &str, destination: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("sourceFirewallZoneId", source.to_owned()),
+        ("destinationFirewallZoneId", destination.to_owned()),
+    ]
+}
+
+/// The policy ordering for the requested zone pair.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallPolicyOrdering {
@@ -514,13 +563,7 @@ impl Endpoint for ReorderFirewallPolicies {
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("sourceFirewallZoneId", self.source_zone_id.clone()),
-            (
-                "destinationFirewallZoneId",
-                self.destination_zone_id.clone(),
-            ),
-        ]
+        zone_pair_params(&self.source_zone_id, &self.destination_zone_id)
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {

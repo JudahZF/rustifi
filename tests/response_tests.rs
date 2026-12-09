@@ -218,6 +218,78 @@ async fn port_power_cycle_sends_the_index_in_the_path_and_accepts_an_empty_succe
         .unwrap();
 }
 
+#[tokio::test]
+async fn rule_ordering_reads_and_writes_the_documented_requests() {
+    use rustifi::api::acl::{AclRuleOrdering, GetAclRuleOrdering, ReorderAclRules};
+    use rustifi::api::firewall::{
+        FirewallPolicyOrdering, GetFirewallPolicyOrdering, OrderedFirewallPolicyIds,
+        ReorderFirewallPolicies,
+    };
+    use rustifi::UnifiClient;
+    use wiremock::matchers::{body_json, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let policies = json!({ "orderedFirewallPolicyIds": {
+        "beforeSystemDefined": ["a"], "afterSystemDefined": ["b", "c"],
+    }});
+    let rules = json!({ "orderedAclRuleIds": ["r2", "r1"] });
+    let firewall_path = "/integration/v1/sites/site/firewall/policies/ordering";
+    let acl_path = "/integration/v1/sites/site/acl-rules/ordering";
+    Mock::given(method("GET"))
+        .and(path(firewall_path))
+        .and(query_param("sourceFirewallZoneId", "src"))
+        .and(query_param("destinationFirewallZoneId", "dst"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&policies))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(firewall_path))
+        .and(query_param("sourceFirewallZoneId", "src"))
+        .and(query_param("destinationFirewallZoneId", "dst"))
+        .and(body_json(&policies))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&policies))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(acl_path))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&rules))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(acl_path))
+        .and(body_json(&rules))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&rules))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = UnifiClient::with_base_path(server.uri(), "/integration/v1").unwrap();
+    let ids = OrderedFirewallPolicyIds {
+        before_system_defined: vec!["a".into()],
+        after_system_defined: vec!["b".into(), "c".into()],
+    };
+    let expected = FirewallPolicyOrdering {
+        ordered_firewall_policy_ids: ids.clone(),
+    };
+    let get = GetFirewallPolicyOrdering::new("site", "src", "dst");
+    assert_eq!(client.execute(&get).await.unwrap(), expected);
+    let put = ReorderFirewallPolicies::new("site", "src", "dst", ids);
+    assert_eq!(client.execute(&put).await.unwrap(), expected);
+
+    let rule_ids = vec!["r2".to_string(), "r1".to_string()];
+    let expected = AclRuleOrdering {
+        ordered_acl_rule_ids: rule_ids.clone(),
+    };
+    let get = GetAclRuleOrdering::new("site");
+    assert_eq!(client.execute(&get).await.unwrap(), expected);
+    let put = ReorderAclRules::new("site", rule_ids);
+    assert_eq!(client.execute(&put).await.unwrap(), expected);
+}
+
 #[test]
 fn network_mutations_accept_bare_entities_and_empty_deletes() {
     use rustifi::{
@@ -308,7 +380,7 @@ fn pending_device_pages_use_optional_offset_and_limit() {
         response::SiteResponse,
     };
 
-    assert!(GetPendingDevices::new().query_params().is_empty());
+    assert_eq!(GetPendingDevices::new().query_params(), []);
     let endpoint = GetPendingDevices::new().offset(25).limit(10);
     assert_eq!(endpoint.build_path(), "pending-devices");
     assert_eq!(

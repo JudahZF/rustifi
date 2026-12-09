@@ -1,5 +1,6 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
+use crate::models::EntityMetadata;
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -116,6 +117,8 @@ pub struct AclRule {
     /// Rule type (`type`) and its filters.
     #[serde(flatten)]
     pub rule: AclRuleKind,
+    /// Only user-defined rules can be changed, deleted, or reordered.
+    pub metadata: EntityMetadata,
     #[serde(default)]
     pub description: Option<String>,
     /// `None` means every switch on the site enforces the rule.
@@ -332,6 +335,31 @@ impl Endpoint for DeleteAclRule {
     }
 }
 
+/// Fetch the order of user-defined ACL rules.
+/// Endpoint: GET /v1/sites/{siteId}/acl-rules/ordering
+#[derive(Debug, Clone)]
+pub struct GetAclRuleOrdering {
+    pub site_id: String,
+}
+
+impl GetAclRuleOrdering {
+    pub fn new(site_id: impl Into<String>) -> Self {
+        Self {
+            site_id: site_id.into(),
+        }
+    }
+}
+
+impl Endpoint for GetAclRuleOrdering {
+    const PATH: &'static str = "sites/{site_id}/acl-rules/ordering";
+    const METHOD: HttpMethod = HttpMethod::Get;
+    type Response = AclRuleOrdering;
+
+    fn build_path(&self) -> String {
+        format!("sites/{}/acl-rules/ordering", encode_id(&self.site_id))
+    }
+}
+
 /// Reorder ACL rules within a site.
 /// Endpoint: PUT /v1/sites/{siteId}/acl-rules/ordering
 #[derive(Debug, Clone)]
@@ -349,7 +377,7 @@ impl ReorderAclRules {
     }
 }
 
-/// The updated user-defined rule ordering.
+/// The order of user-defined ACL rules.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AclRuleOrdering {
