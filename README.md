@@ -184,8 +184,9 @@ self-signed certificates. For those, use the `_insecure` variants:
 ## Errors
 
 Calls return `rustifi::Result<T>`. A non-2xx response becomes
-`Error::Api { status, body }` with the response body kept. `Error` is
-`#[non_exhaustive]`.
+`Error::Api { status, body }` with the response body kept. A rejected Protect
+WebSocket upgrade keeps only the body bytes that arrived with the headers.
+`Error` is `#[non_exhaustive]`.
 
 ## Examples
 
