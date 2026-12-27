@@ -81,6 +81,8 @@ pub struct TrafficList {
 
 /// Fetch all traffic matching lists for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/traffic-matching-lists
+///
+/// Use `.filter()` with `id` or `name`.
 #[derive(Debug, Clone)]
 pub struct GetTrafficLists {
     pub site_id: String,

@@ -7,11 +7,24 @@ use serde_json::Value;
 
 /// Fetch all vouchers for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/hotspot/vouchers
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GetVouchers {
     pub site_id: String,
     pub offset: Option<usize>,
     pub limit: Option<usize>,
+    pub filter: Option<String>,
+}
+
+/// Hand-written because a filter can contain a voucher code, which is a secret.
+impl std::fmt::Debug for GetVouchers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GetVouchers")
+            .field("site_id", &self.site_id)
+            .field("offset", &self.offset)
+            .field("limit", &self.limit)
+            .field("filter", &self.filter.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
 }
 
 impl GetVouchers {
@@ -20,6 +33,7 @@ impl GetVouchers {
             site_id: site_id.into(),
             offset: None,
             limit: None,
+            filter: None,
         }
     }
 
@@ -28,6 +42,7 @@ impl GetVouchers {
             site_id: site_id.into(),
             offset: Some(offset),
             limit: Some(limit),
+            filter: None,
         }
     }
 
@@ -40,6 +55,18 @@ impl GetVouchers {
     #[must_use]
     pub fn limit(mut self, limit: usize) -> Self {
         self.limit = Some(limit);
+        self
+    }
+
+    /// Return only matching vouchers, e.g. `expired.eq(true)`.
+    ///
+    /// Filterable properties: `id`, `createdAt`, `name`, `code`,
+    /// `authorizedGuestLimit`, `authorizedGuestCount`, `activatedAt`,
+    /// `expiresAt`, `expired`, `timeLimitMinutes`, `dataUsageLimitMBytes`,
+    /// `rxRateLimitKbps`, and `txRateLimitKbps`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
         self
     }
 }
@@ -60,6 +87,9 @@ impl Endpoint for GetVouchers {
         }
         if let Some(limit) = self.limit {
             params.push(("limit", limit.to_string()));
+        }
+        if let Some(filter) = &self.filter {
+            params.push(("filter", filter.clone()));
         }
         params
     }
@@ -112,6 +142,9 @@ pub struct GenerateVouchersRequest {
     pub bandwidth_limit_down: Option<u64>,
     #[serde(rename = "txRateLimitKbps", skip_serializing_if = "Option::is_none")]
     pub bandwidth_limit_up: Option<u64>,
+    /// How many different guests can use each voucher. `None` means no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authorized_guest_limit: Option<u64>,
     #[serde(rename = "name")]
     pub note: String,
 }
@@ -125,6 +158,7 @@ impl GenerateVouchersRequest {
             data_limit_mb: None,
             bandwidth_limit_down: None,
             bandwidth_limit_up: None,
+            authorized_guest_limit: None,
             note: name.into(),
         }
     }
@@ -154,6 +188,13 @@ impl GenerateVouchersRequest {
     #[must_use]
     pub fn bandwidth_limit_up(mut self, kbps: u64) -> Self {
         self.bandwidth_limit_up = Some(kbps);
+        self
+    }
+
+    /// Set how many different guests can use each voucher.
+    #[must_use]
+    pub fn authorized_guest_limit(mut self, guests: u64) -> Self {
+        self.authorized_guest_limit = Some(guests);
         self
     }
 
@@ -239,6 +280,63 @@ impl Endpoint for DeleteVoucher {
             encode_id(&self.site_id),
             encode_id(&self.id)
         )
+    }
+}
+
+/// Delete **every** voucher that matches a filter.
+/// Endpoint: DELETE /v1/sites/{siteId}/hotspot/vouchers
+///
+/// To also end the access of the vouchers' guests, do that first with
+/// [`EndHotspotGuestAccessByFilter`](crate::api::guests::EndHotspotGuestAccessByFilter):
+/// guests of a deleted voucher no longer match its ID.
+#[derive(Clone)]
+pub struct DeleteVouchersByFilter {
+    pub site_id: String,
+    pub filter: String,
+}
+
+/// Hand-written because a filter can contain a voucher code, which is a secret.
+impl std::fmt::Debug for DeleteVouchersByFilter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeleteVouchersByFilter")
+            .field("site_id", &self.site_id)
+            .field("filter", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl DeleteVouchersByFilter {
+    /// `filter` selects the vouchers, e.g. `expired.eq(true)`. It takes the
+    /// same properties as [`GetVouchers::filter`], so list the vouchers first
+    /// to preview the match.
+    pub fn new(site_id: impl Into<String>, filter: impl Into<String>) -> Self {
+        Self {
+            site_id: site_id.into(),
+            filter: filter.into(),
+        }
+    }
+}
+
+impl Endpoint for DeleteVouchersByFilter {
+    const PATH: &'static str = "sites/{site_id}/hotspot/vouchers";
+    const METHOD: HttpMethod = HttpMethod::Delete;
+    type Response = DeletedVouchers;
+
+    fn build_path(&self) -> String {
+        format!("sites/{}/hotspot/vouchers", encode_id(&self.site_id))
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        vec![("filter", self.filter.clone())]
+    }
+
+    /// Bulk deletes never send a blank filter: the API does not define what
+    /// it would match.
+    fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
+        if self.filter.trim().is_empty() {
+            return Err(serde::ser::Error::custom("a bulk delete needs a filter"));
+        }
+        Ok(None)
     }
 }
 

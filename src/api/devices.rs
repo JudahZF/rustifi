@@ -1,9 +1,28 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
-use crate::models::{DeviceDetails, DeviceStatistics, SiteDevice};
-use crate::response::{EmptyResponse, MutationResponse, SiteResponse};
+use crate::models::{DeviceDetails, DeviceFeature, DeviceState, DeviceStatistics, SiteDevice};
+use crate::response::{DeleteResponse, EmptyResponse, MutationResponse, SiteResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// Query parameters shared by the paginated list endpoints.
+pub(super) fn page_params(
+    offset: Option<usize>,
+    limit: Option<usize>,
+    filter: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let mut params = vec![];
+    if let Some(offset) = offset {
+        params.push(("offset", offset.to_string()));
+    }
+    if let Some(limit) = limit {
+        params.push(("limit", limit.to_string()));
+    }
+    if let Some(filter) = filter {
+        params.push(("filter", filter.to_owned()));
+    }
+    params
+}
 
 /// Fetch all devices for a specific site with optional pagination.
 /// Endpoint: GET /v1/sites/{site_id}/devices
@@ -12,6 +31,8 @@ pub struct GetDevices {
     pub site_id: String,
     pub offset: Option<usize>,
     pub limit: Option<usize>,
+    /// Filter expression, e.g. `state.eq('ONLINE')`.
+    pub filter: Option<String>,
 }
 
 impl GetDevices {
@@ -21,6 +42,7 @@ impl GetDevices {
             site_id: site_id.into(),
             offset: None,
             limit: None,
+            filter: None,
         }
     }
 
@@ -30,6 +52,7 @@ impl GetDevices {
             site_id: site_id.into(),
             offset: Some(offset),
             limit: Some(limit),
+            filter: None,
         }
     }
 
@@ -46,6 +69,13 @@ impl GetDevices {
         self.limit = Some(limit);
         self
     }
+
+    /// Set a filter expression, e.g. `state.eq('ONLINE')`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
+        self
+    }
 }
 
 impl Endpoint for GetDevices {
@@ -58,14 +88,7 @@ impl Endpoint for GetDevices {
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        let mut params = vec![];
-        if let Some(offset) = self.offset {
-            params.push(("offset", offset.to_string()));
-        }
-        if let Some(limit) = self.limit {
-            params.push(("limit", limit.to_string()));
-        }
-        params
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -147,6 +170,18 @@ pub struct PendingDevice {
     pub name: Option<String>,
     #[serde(default)]
     pub ip_address: Option<String>,
+    #[serde(default)]
+    pub state: DeviceState,
+    /// Whether this Network version supports the device.
+    #[serde(default)]
+    pub supported: Option<bool>,
+    #[serde(default)]
+    pub firmware_version: Option<String>,
+    /// Whether a firmware update is available.
+    #[serde(default)]
+    pub firmware_updatable: Option<bool>,
+    #[serde(default)]
+    pub features: Vec<DeviceFeature>,
 }
 
 /// Fetch pending devices awaiting adoption across the console, with optional pagination.
@@ -154,6 +189,8 @@ pub struct PendingDevice {
 pub struct GetPendingDevices {
     pub offset: Option<usize>,
     pub limit: Option<usize>,
+    /// Filter expression, e.g. `supported.eq(true)`.
+    pub filter: Option<String>,
 }
 
 impl GetPendingDevices {
@@ -167,6 +204,7 @@ impl GetPendingDevices {
         Self {
             offset: Some(offset),
             limit: Some(limit),
+            filter: None,
         }
     }
 
@@ -183,6 +221,13 @@ impl GetPendingDevices {
         self.limit = Some(limit);
         self
     }
+
+    /// Set a filter expression, e.g. `supported.eq(true)`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
+        self
+    }
 }
 
 impl Endpoint for GetPendingDevices {
@@ -191,14 +236,7 @@ impl Endpoint for GetPendingDevices {
     type Response = SiteResponse<PendingDevice>;
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        let mut params = vec![];
-        if let Some(offset) = self.offset {
-            params.push(("offset", offset.to_string()));
-        }
-        if let Some(limit) = self.limit {
-            params.push(("limit", limit.to_string()));
-        }
-        params
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -254,6 +292,40 @@ impl Endpoint for AdoptDevice {
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
         Ok(Some(serde_json::to_value(&self.request)?))
+    }
+}
+
+/// Remove (unadopt) an adopted device from a site.
+///
+/// If the device is online, it is reset to factory defaults.
+///
+/// Endpoint: DELETE /v1/sites/{siteId}/devices/{deviceId}
+#[derive(Debug, Clone)]
+pub struct RemoveDevice {
+    pub site_id: String,
+    pub device_id: String,
+}
+
+impl RemoveDevice {
+    pub fn new(site_id: impl Into<String>, device_id: impl Into<String>) -> Self {
+        Self {
+            site_id: site_id.into(),
+            device_id: device_id.into(),
+        }
+    }
+}
+
+impl Endpoint for RemoveDevice {
+    const PATH: &'static str = "sites/{site_id}/devices/{device_id}";
+    const METHOD: HttpMethod = HttpMethod::Delete;
+    type Response = DeleteResponse;
+
+    fn build_path(&self) -> String {
+        format!(
+            "sites/{}/devices/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.device_id)
+        )
     }
 }
 

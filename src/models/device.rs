@@ -19,14 +19,15 @@ pub enum DeviceType {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Device {
     pub id: String,
+    #[serde(alias = "macAddress")]
     pub mac: MacAddress,
     pub model: String,
     #[serde(default, rename = "type")]
     pub type_field: DeviceType,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, alias = "ipAddress")]
     pub ip: Option<IpAddress>,
-    #[serde(default)]
+    #[serde(default, alias = "firmwareVersion")]
     pub version: Option<String>,
     #[serde(default)]
     pub serial: Option<String>,

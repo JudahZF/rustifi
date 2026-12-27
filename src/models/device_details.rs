@@ -37,7 +37,7 @@ pub struct PoE {
     pub standard: Option<String>,
 
     /// PoE type identifier
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", deserialize_with = "poe_type")]
     pub r#type: Option<i32>,
 
     /// Whether PoE is enabled
@@ -47,6 +47,21 @@ pub struct PoE {
     /// Current PoE state
     #[serde(default)]
     pub state: Option<String>,
+}
+
+// The schema declares an integer but lists quoted enum values.
+fn poe_type<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<i32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Number {
+        Int(i32),
+        Text(String),
+    }
+    match Option::<Number>::deserialize(deserializer)? {
+        Some(Number::Int(value)) => Ok(Some(value)),
+        Some(Number::Text(value)) => value.parse().map(Some).map_err(serde::de::Error::custom),
+        None => Ok(None),
+    }
 }
 
 impl PoE {
@@ -135,6 +150,22 @@ pub enum WirelessStandard {
     Standard802_11ax,
     #[serde(rename = "802.11be")]
     Standard802_11be,
+    #[serde(rename = "802.11ah")]
+    Standard802_11ah,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Configured transmit power of a wireless radio.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TxPowerMode {
+    Auto,
+    Low,
+    Medium,
+    High,
+    Custom,
+    Disabled,
     #[serde(other)]
     Unknown,
 }
@@ -146,7 +177,11 @@ pub struct Radio {
     /// Wireless standard (802.11a, 802.11ac, etc.)
     pub wlan_standard: WirelessStandard,
 
-    /// Frequency in GHz (2.4, 5, 6, or 60)
+    /// Radio transmit power setting, omitted on older controllers.
+    #[serde(default)]
+    pub tx_power_mode: Option<TxPowerMode>,
+
+    /// Frequency in GHz (0.9, 2.4, 5, 6, or 60)
     #[serde(rename = "frequencyGHz")]
     pub frequency_ghz: f64,
 
@@ -180,11 +215,25 @@ pub struct DeviceUplink {
     pub device_id: String,
 }
 
+/// A link aggregation group local to this switch.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalLag {
+    /// Group identifier.
+    pub id: String,
+    /// Ports belonging to the group.
+    pub port_idxs: Vec<i32>,
+    /// Origin of the group.
+    pub metadata: crate::models::EntityMetadata,
+}
+
 /// Device switching feature details.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitchingFeature {
-    // Currently empty, but structured for future expansion
+    /// Local link aggregation groups.
+    #[serde(default)]
+    pub lags: Vec<LocalLag>,
 }
 
 /// Device access point feature details.

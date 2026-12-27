@@ -4,6 +4,9 @@ use serde::Deserialize;
 pub struct Site {
     pub id: String,
     pub name: String,
+    /// Legacy site identifier, such as `default`.
+    #[serde(default, rename = "internalReference")]
+    pub internal_reference: Option<String>,
     #[serde(default)]
     pub desc: Option<String>,
     #[serde(default)]

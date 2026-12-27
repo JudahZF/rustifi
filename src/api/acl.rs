@@ -128,6 +128,15 @@ pub struct AclRule {
 
 /// Fetch all ACL rules for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/acl-rules
+///
+/// Use `.filter()` with `type`, `id`, `enabled`, `name`, `description`, `action`,
+/// `index`, `protocolFilter`, `networkId`, `enforcingDeviceFilter.deviceIds`,
+/// `metadata.origin`, `sourceFilter.type`, `sourceFilter.ipAddressesOrSubnets`,
+/// `sourceFilter.portFilter`, `sourceFilter.networkIds`, `sourceFilter.macAddresses`,
+/// `sourceFilter.prefixLength`, `destinationFilter.type`,
+/// `destinationFilter.ipAddressesOrSubnets`, `destinationFilter.portFilter`,
+/// `destinationFilter.networkIds`, `destinationFilter.macAddresses`, or
+/// `destinationFilter.prefixLength`.
 #[derive(Debug, Clone)]
 pub struct GetAclRules {
     pub site_id: String,
@@ -184,12 +193,14 @@ impl Endpoint for GetAclRule {
 
 /// Request body for creating or updating an ACL rule.
 ///
-/// `enabled` is always sent and defaults to `true`. The spec deprecated the
-/// rule `index`, so this request has none; use [`ReorderAclRules`] to set the
-/// order.
+/// `enabled` is always sent and defaults to `true`. Use [`ReorderAclRules`]
+/// to set the order on current controllers.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AclRuleRequest {
+    /// Legacy ordering hint. Ignored by current controllers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
     pub name: String,
     pub action: AclAction,
     pub enabled: bool,
@@ -209,10 +220,18 @@ impl AclRuleRequest {
             name: name.into(),
             action,
             enabled: true,
+            index: None,
             rule,
             description: None,
             enforcing_device_filter: None,
         }
+    }
+
+    /// Send the deprecated index field for compatibility with older controllers.
+    #[must_use]
+    pub fn index(mut self, index: u32) -> Self {
+        self.index = Some(index);
+        self
     }
 
     /// Default: `true`.
