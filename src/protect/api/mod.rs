@@ -1,9 +1,26 @@
+pub mod alarm_hubs;
+pub mod alarm_manager;
+pub mod arm_profiles;
+pub mod bridges;
 pub mod cameras;
 pub mod chimes;
+pub mod external_arm_profiles;
+pub mod files;
+pub mod fobs;
 pub mod lights;
+pub mod link_stations;
+pub mod liveviews;
 pub mod meta;
 pub mod nvr;
+pub mod pos;
+pub mod ptz;
+pub mod relays;
 pub mod sensors;
+pub mod sirens;
+pub mod speakers;
+pub mod talkback;
+pub mod ulp_users;
+pub mod users;
 pub mod viewers;
 
 pub(crate) use crate::api::encode_id;

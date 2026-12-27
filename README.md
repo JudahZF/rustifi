@@ -129,10 +129,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`ProtectClient` covers meta info, the NVR, cameras (get, patch, snapshot, RTSPS
-streams), and lights, sensors, chimes, and viewers (get, patch). Not covered
-yet: PTZ, talkback, liveviews, file uploads, chime play, and alarm-manager
-webhooks.
+`ProtectClient` has a method for each operation in the Protect 7.4 API. Older
+versions may lack some of them. The matching endpoint types are in
+`rustifi::protect::api`.
+
+| Area | Operations |
+| --- | --- |
+| Console | meta info, NVR, users, identity (ULP) users |
+| Cameras | list, get, patch, snapshot (main and package camera), RTSPS streams, PTZ presets and patrols, talkback session, permanent microphone disable |
+| Lights, sensors, chimes, viewers, bridges, fobs, link stations | list, get, patch |
+| Relays, alarm hubs | list, get, patch, trigger outputs |
+| Sirens, speakers | list, get, patch, test sound, stop; sirens also play |
+| Liveviews | list, get, create, patch |
+| Arming | arm profiles: list, create, update, delete, select, enable, disable; external arm profiles: CRUD, arm, disarm |
+| Alarm manager | trigger a webhook |
+| Device asset files | list, upload |
+| Point of sale | send a transaction for a camera |
+| WebSocket | events, device updates, updates for chosen models |
 
 ### Live events
 

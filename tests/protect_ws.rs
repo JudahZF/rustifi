@@ -1,9 +1,11 @@
 #![cfg(feature = "protect")]
 
 use futures::{SinkExt, StreamExt};
-use rustifi::protect::models::{ProtectEventType, WsAction};
+use rustifi::protect::models::event::ModelUpdate;
+use rustifi::protect::models::{ModelKey, ProtectEventType, WsAction};
 use rustifi::protect::ProtectClient;
 use rustifi::Error;
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 
 /// Spawn a WebSocket server on an ephemeral port that accepts one connection,
@@ -91,4 +93,89 @@ async fn test_event_stream_surfaces_parse_errors_and_continues() {
     // The stream must survive a malformed frame.
     let next = stream.next().await.unwrap().unwrap();
     assert_eq!(next.item.event_type, ProtectEventType::Motion);
+}
+
+#[tokio::test]
+// The callback's error type is fixed by tungstenite.
+#[allow(clippy::result_large_err)]
+async fn test_subscribe_updates_requests_keys_and_types_messages() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut target = String::new();
+        let mut key = None;
+        let callback = |request: &Request, response: Response| {
+            target = request.uri().to_string();
+            key = request.headers().get("X-API-Key").cloned();
+            Ok(response)
+        };
+        let mut ws = tokio_tungstenite::accept_hdr_async(stream, callback)
+            .await
+            .unwrap();
+        for frame in [
+            r#"{"type":"update","item":{"id":["l1","l2"],"modelKey":"linkstation","name":"Hub"}}"#,
+            r#"{"type":"add","item":{"id":"e1","modelKey":"event","type":"lightMotion","start":1,"device":"d1"}}"#,
+            r#"{"type":"remove","item":{"id":"p1","modelKey":"externalArmProfile"}}"#,
+        ] {
+            ws.send(Message::Text(frame.into())).await.unwrap();
+        }
+        let _ = ws.close(None).await;
+        (target, key)
+    });
+
+    let client = ProtectClient::new(base_url, "test-key").unwrap();
+    let mut stream = client
+        .subscribe_updates(&[
+            ModelKey::LinkStation,
+            ModelKey::Event,
+            ModelKey::ExternalArmProfile,
+        ])
+        .await
+        .unwrap();
+
+    let devices = stream.next().await.unwrap().unwrap();
+    assert_eq!(devices.action, WsAction::Update);
+    assert_eq!(devices.item.model_key(), ModelKey::LinkStation);
+    match devices.item {
+        ModelUpdate::Device(update) => {
+            assert_eq!(update.device_ids().collect::<Vec<_>>(), ["l1", "l2"]);
+            assert_eq!(update.fields["name"], "Hub");
+        }
+        other => panic!("expected a device update, got {other:?}"),
+    }
+
+    let event = stream.next().await.unwrap().unwrap();
+    assert_eq!(event.action, WsAction::Add);
+    match event.item {
+        ModelUpdate::Event(event) => assert_eq!(event.event_type, ProtectEventType::LightMotion),
+        other => panic!("expected an event, got {other:?}"),
+    }
+
+    let profile = stream.next().await.unwrap().unwrap();
+    assert_eq!(profile.action, WsAction::Remove);
+    match profile.item {
+        ModelUpdate::ExternalArmProfile(update) => assert_eq!(update.id, "p1"),
+        other => panic!("expected an arm profile, got {other:?}"),
+    }
+
+    let (target, key) = server.await.unwrap();
+    assert_eq!(
+        target,
+        "/proxy/protect/integration/v1/subscribe/updates?modelKeys=linkStation,event,externalArmProfile"
+    );
+    assert_eq!(key.unwrap(), "test-key");
+}
+
+#[tokio::test]
+async fn test_subscribe_updates_rejects_empty_and_unsupported_keys() {
+    // Nothing listens here: the keys must be rejected before connecting.
+    let client = ProtectClient::new("http://127.0.0.1:1", "test-key").unwrap();
+    for keys in [&[][..], &[ModelKey::Camera, ModelKey::Liveview][..]] {
+        match client.subscribe_updates(keys).await {
+            Err(Error::InvalidState(_)) => {}
+            other => panic!("expected an invalid state error, got {other:?}"),
+        }
+    }
 }
