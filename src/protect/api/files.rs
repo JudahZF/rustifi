@@ -3,6 +3,7 @@ use crate::error::{Error, Result};
 use crate::protect::client::{ProtectClient, PROTECT_BASE_PATH};
 use crate::protect::models::file::{AssetFile, AssetFileType, AssetMimeType};
 use reqwest::header::{HeaderValue, CONTENT_TYPE};
+use std::collections::HashSet;
 
 /// Fetch all device asset files of one type.
 /// Endpoint: GET /proxy/protect/integration/v1/files/{fileType}
@@ -48,15 +49,22 @@ fn escape_file_name(name: &str) -> String {
 }
 
 /// Pick a multipart boundary that does not occur in `data`.
+///
+/// Collects the taken suffixes in one pass, so data full of boundary-like text
+/// cannot force a rescan per candidate.
 fn boundary_for(data: &[u8]) -> String {
+    const PREFIX: &str = "rustifi-boundary-";
+    const SUFFIX_LEN: usize = 16;
+
+    let taken: HashSet<&[u8]> = data
+        .windows(PREFIX.len() + SUFFIX_LEN)
+        .filter_map(|window| window.strip_prefix(PREFIX.as_bytes()))
+        .collect();
     let mut n = 0_u64;
     loop {
-        let boundary = format!("rustifi-boundary-{n:016x}");
-        if !data
-            .windows(boundary.len())
-            .any(|window| window == boundary.as_bytes())
-        {
-            return boundary;
+        let suffix = format!("{n:0SUFFIX_LEN$x}");
+        if !taken.contains(suffix.as_bytes()) {
+            return format!("{PREFIX}{suffix}");
         }
         n += 1;
     }
@@ -149,6 +157,8 @@ mod tests {
         let data = b"x rustifi-boundary-0000000000000000 y";
         assert_eq!(boundary_for(data), "rustifi-boundary-0000000000000001");
         assert_eq!(boundary_for(b""), "rustifi-boundary-0000000000000000");
+        let data = b"rustifi-boundary-0000000000000001rustifi-boundary-0000000000000000";
+        assert_eq!(boundary_for(data), "rustifi-boundary-0000000000000002");
     }
 
     #[test]
