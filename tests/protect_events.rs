@@ -362,12 +362,23 @@ fn test_unexpected_metadata_does_not_hide_the_event() {
         "sensorValue": { "text": "not a number" },
         "pin": { "future": true },
         "button": null,
+        "nfc": 42,
+        "fingerprint": { "ulpId": 42 },
         "newField": [1],
     }));
     assert_eq!(metadata.alarm_type, Some(EventAlarmType::Unknown));
     assert_eq!(metadata.sensor_value, None);
     assert_eq!(metadata.pin, None);
     assert_eq!(metadata.button, None);
+    assert_eq!(metadata.nfc, None);
+    assert_eq!(metadata.fingerprint, None);
+
+    let event: ProtectEvent = serde_json::from_value(json!({
+        "id": "e1", "modelKey": "event", "type": "sensorAlarm", "start": 1, "end": null,
+        "device": "d1", "metadata": "not an object",
+    }))
+    .unwrap();
+    assert_eq!(event.metadata, None);
 }
 
 #[test]

@@ -52,7 +52,7 @@ pub struct ProtectEvent {
     #[serde(default, deserialize_with = "deserialize_smart_detect_types")]
     pub smart_detect_types: Vec<SmartDetectType>,
     /// Details that depend on `event_type`, such as the measured sensor value.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_lenient")]
     pub metadata: Option<EventMetadata>,
 }
 
@@ -206,9 +206,20 @@ pub struct EventMetadata {
     #[serde(deserialize_with = "deserialize_wrapped")]
     pub user_name: Option<String>,
     /// The scanned card (`nfcCardScanned`).
+    #[serde(deserialize_with = "deserialize_lenient")]
     pub nfc: Option<EventCredential>,
     /// The scanned fingerprint (`fingerprintIdentified`).
+    #[serde(deserialize_with = "deserialize_lenient")]
     pub fingerprint: Option<EventCredential>,
+}
+
+/// Read a value with an unexpected shape as `None` instead of failing.
+fn deserialize_lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    Ok(serde_json::from_value(Value::deserialize(deserializer)?).ok())
 }
 
 /// Unwrap `{"text": value}`, `{"number": value}`, or a bare value.
