@@ -71,7 +71,7 @@ async fn assert_bodyless_action(server: &MockServer, route: &str) {
         .find(|r| r.url.path() == format!("{BASE}/{route}"))
         .unwrap();
     assert_eq!(request.method.as_str(), "POST");
-    assert!(request.body.is_empty());
+    assert_eq!(request.body, b"");
 }
 
 async fn mock_bodyless_action(server: &MockServer, route: &str) {

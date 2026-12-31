@@ -84,7 +84,7 @@ async fn ptz_goto_home_and_numbered_presets() {
     ] {
         let (server, client) = serve("POST", route, no_content()).await;
         client.goto_ptz_preset("cam1", slot).await.unwrap();
-        assert!(only_request(&server).await.body.is_empty());
+        assert_eq!(only_request(&server).await.body, b"");
     }
 }
 
@@ -92,11 +92,11 @@ async fn ptz_goto_home_and_numbered_presets() {
 async fn ptz_patrol_start_and_stop() {
     let (server, client) = serve("POST", "cameras/cam1/ptz/patrol/start/3", no_content()).await;
     client.start_ptz_patrol("cam1", 3).await.unwrap();
-    assert!(only_request(&server).await.body.is_empty());
+    assert_eq!(only_request(&server).await.body, b"");
 
     let (server, client) = serve("POST", "cameras/cam1/ptz/patrol/stop", no_content()).await;
     client.stop_ptz_patrol("cam1").await.unwrap();
-    assert!(only_request(&server).await.body.is_empty());
+    assert_eq!(only_request(&server).await.body, b"");
 }
 
 #[tokio::test]
@@ -142,7 +142,7 @@ async fn talkback_session_parses_and_redacts_url() {
     .await;
 
     let session = client.create_talkback_session("cam1").await.unwrap();
-    assert!(only_request(&server).await.body.is_empty());
+    assert_eq!(only_request(&server).await.body, b"");
     assert_eq!(session.url, "rtp://192.168.1.123:7004");
     assert_eq!(session.codec, "opus");
     assert_eq!(session.sampling_rate, 24000);
@@ -179,7 +179,7 @@ async fn disable_mic_permanently_returns_the_camera() {
     .await;
 
     let camera = client.disable_camera_mic_permanently("cam1").await.unwrap();
-    assert!(only_request(&server).await.body.is_empty());
+    assert_eq!(only_request(&server).await.body, b"");
     assert_eq!(camera.id, "cam1");
 }
 

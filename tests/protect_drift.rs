@@ -68,7 +68,7 @@ async fn camera_overlay_leds_and_indefinite_image() {
         ..Default::default()
     };
     let camera = client.patch_camera("a/b", patch).await.unwrap();
-    assert!(camera.name.is_empty());
+    assert_eq!(camera.name, "");
     assert_eq!(camera.guid.as_deref(), Some("camera-guid"));
     assert_eq!(camera.has_package_camera, Some(true));
     assert!(camera.lcd_message.unwrap().keep_until_changed);
@@ -135,7 +135,7 @@ async fn light_force_override_is_distinct_from_current_state() {
         ..Default::default()
     };
     let light = client.patch_light("a/b", patch).await.unwrap();
-    assert!(light.name.is_empty());
+    assert_eq!(light.name, "");
     assert_eq!(light.camera_id.as_deref(), Some("cam"));
     assert_eq!(light.is_dark, Some(true));
     assert_eq!(light.is_light_on, Some(true));
@@ -171,7 +171,7 @@ async fn chime_ringtone_is_selected_by_id() {
         ..Default::default()
     };
     let chime = client.patch_chime("a/b", patch).await.unwrap();
-    assert!(chime.name.is_empty());
+    assert_eq!(chime.name, "");
     assert_eq!(chime.type_field.as_deref(), Some("Chime"));
     assert_eq!(
         chime.ring_settings.unwrap()[0].ringtone_id.as_deref(),
@@ -195,7 +195,7 @@ async fn viewer_can_clear_or_replace_a_liveview() {
         ..Default::default()
     };
     let viewer = client.patch_viewer("a/b", patch).await.unwrap();
-    assert!(viewer.name.is_empty());
+    assert_eq!(viewer.name, "");
     assert_eq!(viewer.stream_limit, Some(16));
     assert_eq!(viewer.liveview, None);
     assert_eq!(json!(ViewerPatch::default()), json!({}));
@@ -258,7 +258,7 @@ async fn sensor_alarm_schedule_thresholds_and_wireless_state() {
         ..Default::default()
     };
     let sensor = client.patch_sensor("a/b", patch).await.unwrap();
-    assert!(sensor.name.is_empty());
+    assert_eq!(sensor.name, "");
     assert_eq!(
         sensor
             .feature_flags
@@ -311,7 +311,7 @@ async fn nvr_doorbell_assets_and_future_arm_status() {
         .await;
     let client = ProtectClient::new(server.uri(), "test-key").unwrap();
     let nvr = client.nvr().await.unwrap();
-    assert!(nvr.name.is_empty());
+    assert_eq!(nvr.name, "");
     assert_eq!(nvr.type_field.as_deref(), Some("UNVR-PRO"));
     assert!(!nvr.feature_flags.unwrap().use_external_alarm_manager);
     let doorbell = nvr.doorbell_settings.unwrap();

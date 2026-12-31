@@ -182,7 +182,7 @@ async fn test_bridges_list() {
     assert_eq!(second.name, "");
     assert_eq!(second.device_type, None);
     assert_eq!(second.platform, None);
-    assert!(second.clients.is_empty());
+    assert_eq!(second.clients, []);
 }
 
 #[tokio::test]
