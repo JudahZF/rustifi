@@ -418,7 +418,7 @@ async fn wifi_optional_settings_round_trip_and_delete_can_force() {
         .mount(&server)
         .await;
     let delete = DeleteWifiBroadcast::new("s", "w");
-    assert!(delete.query_params().is_empty());
+    assert_eq!(delete.query_params(), []);
     client.execute(&delete.force(true)).await.unwrap();
 }
 
