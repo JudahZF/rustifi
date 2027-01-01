@@ -243,7 +243,7 @@ async fn errors_do_not_leak_passwords_or_voucher_codes() {
     let server = serve(
         "POST",
         &format!("{GUESTS}/guest-1/personal-wifi-password"),
-        ok(json!({ "password": "hunter2-wifi" })),
+        ok(json!({ "ssid": "Hotel", "password": "x", "chosenByGuest": "hunter2-wifi" })),
     )
     .await;
     let parse = client_for(&server)
@@ -293,7 +293,7 @@ async fn revoke_personal_wifi_password_accepts_empty_body() {
         .execute(&RevokePersonalWifiPassword::new("site-1", "guest-1"))
         .await
         .unwrap();
-    assert_eq!(body, None);
+    assert_eq!(body.http_status_code, None);
 }
 
 #[tokio::test]
