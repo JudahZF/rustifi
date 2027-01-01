@@ -154,7 +154,7 @@ where
         request = request.json(&body);
     }
 
-    let response = request.send().await?;
+    let response = request.send().await.map_err(without_query)?;
 
     if !response.status().is_success() {
         // Preserve the error body — controllers return JSON describing the
@@ -167,7 +167,7 @@ where
         return Err(Error::Api { status, body });
     }
 
-    let body = response.text().await?;
+    let body = response.text().await.map_err(without_query)?;
     // Some endpoints (e.g. DELETE) return an empty body; deserialize it as null
     // so responses typed as Option<_> or () succeed.
     let effective_body = if body.trim().is_empty() {
@@ -176,8 +176,18 @@ where
         &body
     };
     let response_data = serde_json::from_str::<E::Response>(effective_body)
-        .map_err(|e| Error::Parse(format!("{e}\nResponse body: {body}")))?;
+        // Leave the body out: it can hold passwords and stream URLs.
+        .map_err(|e| Error::Parse(format!("{e} (response of {})", E::PATH)))?;
     Ok(response_data)
+}
+
+/// Drop the query from an error's URL: filters can hold secrets such as
+/// voucher codes.
+fn without_query(mut error: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = error.url_mut() {
+        url.set_query(None);
+    }
+    error
 }
 
 impl From<HttpMethod> for reqwest::Method {

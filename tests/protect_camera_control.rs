@@ -154,6 +154,21 @@ async fn talkback_session_parses_and_redacts_url() {
 }
 
 #[tokio::test]
+async fn talkback_parse_error_does_not_leak_the_url() {
+    let (_server, client) = serve(
+        "POST",
+        "cameras/cam1/talkback-session",
+        ok(&json!({ "url": "rtp://192.168.1.123:7004" })),
+    )
+    .await;
+
+    let err = client.create_talkback_session("cam1").await.unwrap_err();
+    assert!(matches!(err, Error::Parse(_)), "{err:?}");
+    let text = format!("{err} {err:?}");
+    assert!(!text.contains("192.168.1.123"), "{text}");
+}
+
+#[tokio::test]
 async fn talkback_session_conflict_is_an_api_error() {
     let (_server, client) = serve(
         "POST",
