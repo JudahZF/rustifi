@@ -239,6 +239,34 @@ async fn issue_personal_wifi_password_parses_created_response() {
 }
 
 #[tokio::test]
+async fn errors_do_not_leak_passwords_or_voucher_codes() {
+    let server = serve(
+        "POST",
+        &format!("{GUESTS}/guest-1/personal-wifi-password"),
+        ok(json!({ "password": "hunter2-wifi" })),
+    )
+    .await;
+    let parse = client_for(&server)
+        .execute(&IssuePersonalWifiPassword::new("site-1", "guest-1"))
+        .await
+        .unwrap_err();
+    assert!(matches!(parse, Error::Parse(_)), "{parse:?}");
+
+    // Nothing listens on port 1, so the request fails to connect.
+    let connect = UnifiClient::with_api_key("http://127.0.0.1:1", "test-api-key")
+        .unwrap()
+        .execute(&GetVouchers::new("site-1").filter("code.eq('hunter2-code')"))
+        .await
+        .unwrap_err();
+    assert!(matches!(connect, Error::Request(_)), "{connect:?}");
+
+    for error in [parse, connect] {
+        let text = format!("{error} {error:?}");
+        assert!(!text.contains("hunter2"), "{text}");
+    }
+}
+
+#[tokio::test]
 async fn issue_personal_wifi_password_reports_conflict() {
     let server = serve(
         "POST",
