@@ -1,4 +1,5 @@
 use super::common::ModelKey;
+use super::fob::FobButton;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -49,17 +50,11 @@ pub struct ProtectEvent {
     /// ID of the device that produced the event.
     #[serde(default)]
     pub device: String,
-    #[serde(default, deserialize_with = "deserialize_smart_detect_types")]
+    #[serde(default, deserialize_with = "super::de::null_to_default")]
     pub smart_detect_types: Vec<SmartDetectType>,
     /// Details that depend on `event_type`, such as the measured sensor value.
     #[serde(default, deserialize_with = "deserialize_lenient")]
     pub metadata: Option<EventMetadata>,
-}
-
-fn deserialize_smart_detect_types<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<SmartDetectType>, D::Error> {
-    Option::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 /// The kind of a Protect event.
@@ -183,7 +178,7 @@ pub struct EventMetadata {
     pub source: Option<SmokeTestSource>,
     /// The pressed button.
     #[serde(deserialize_with = "deserialize_wrapped")]
-    pub button: Option<EventButton>,
+    pub button: Option<FobButton>,
     /// New state of a relay or camera digital input.
     #[serde(deserialize_with = "deserialize_wrapped")]
     pub input_state: Option<EventInputState>,
@@ -325,26 +320,6 @@ pub enum EventAlarmType {
     Short,
     /// The input wire is cut.
     Cut,
-    #[serde(other)]
-    #[default]
-    Unknown,
-}
-
-/// The button behind a button-press event.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "camelCase")]
-pub enum EventButton {
-    Function,
-    AlarmHubButton,
-    Arm,
-    Disarm,
-    Night,
-    Panic,
-    Left,
-    Right,
-    Input1,
-    Input2,
-    Main,
     #[serde(other)]
     #[default]
     Unknown,

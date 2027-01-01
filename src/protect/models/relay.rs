@@ -17,7 +17,7 @@ pub struct Relay {
     pub name: String,
     /// Device model name (`type` in the API).
     #[serde(default, rename = "type")]
-    pub device_type: Option<String>,
+    pub type_field: Option<String>,
     /// Stable identifier for the device model.
     #[serde(default)]
     pub guid: Option<String>,
@@ -170,25 +170,16 @@ pub struct RelayPatch {
     pub led_settings: Option<RelayLedSettings>,
 }
 
-/// State to set on a relay output.
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
-pub enum RelayOutputCommand {
-    On,
+/// What to do with a relay output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RelayOutputActivation {
+    /// Switch to the opposite of the current state.
+    Toggle,
+    /// Turn the output on.
+    On {
+        /// Turn it off again after this many milliseconds.
+        pulse_duration: Option<u64>,
+    },
+    /// Turn the output off.
     Off,
-}
-
-/// Optional settings for activating a relay output.
-///
-/// The default value toggles the output.
-#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RelayOutputActivation {
-    /// State to set. `None` toggles the output.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub state: Option<RelayOutputCommand>,
-    /// Turn the output off again after this many milliseconds. Only applies
-    /// when `state` is [`RelayOutputCommand::On`].
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pulse_duration: Option<u64>,
 }

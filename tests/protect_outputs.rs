@@ -1,5 +1,7 @@
 #![cfg(feature = "protect")]
 
+use rustifi::api::endpoint::Endpoint;
+use rustifi::protect::api::relays::ActivateRelayOutput;
 use rustifi::protect::models::alarm_hub::{
     AlarmHubAlert, AlarmHubAuxiliaryPowerState, AlarmHubBatteryLevel, AlarmHubConnection,
     AlarmHubCoverStatus, AlarmHubEfuse, AlarmHubEfuseAlert, AlarmHubIdleSubState,
@@ -10,8 +12,7 @@ use rustifi::protect::models::alarm_hub::{
 };
 use rustifi::protect::models::relay::{
     Relay, RelayInputActionTrigger, RelayInputActionType, RelayInputState, RelayLedSettings,
-    RelayOutputActivation, RelayOutputCommand, RelayOutputRebootState, RelayOutputState,
-    RelayOutputType, RelayPatch,
+    RelayOutputActivation, RelayOutputRebootState, RelayOutputState, RelayOutputType, RelayPatch,
 };
 use rustifi::protect::models::siren::{
     Siren, SirenConnectionType, SirenDuration, SirenLedSettings, SirenPatch,
@@ -233,7 +234,7 @@ async fn test_get_sirens_and_siren() {
     assert_eq!(siren.state, ProtectDeviceState::Connected);
     assert_eq!(siren.model_key, ModelKey::Siren);
     assert_eq!(siren.name, "Yard");
-    assert_eq!(siren.device_type.as_deref(), Some("UP Siren"));
+    assert_eq!(siren.type_field.as_deref(), Some("UP Siren"));
     assert_eq!(siren.volume, Some(80));
     assert!(siren.led_settings.unwrap().is_enabled);
     assert_eq!(siren.connection_type, SirenConnectionType::Lora);
@@ -401,8 +402,7 @@ async fn test_activate_relay_output() {
     mock_action(&server, "relays/r/outputs/0/activate", json!({})).await;
 
     let client = client_for(&server);
-    let activation = RelayOutputActivation {
-        state: Some(RelayOutputCommand::On),
+    let activation = RelayOutputActivation::On {
         pulse_duration: Some(1500),
     };
     client
@@ -410,13 +410,11 @@ async fn test_activate_relay_output() {
         .await
         .unwrap();
     client
-        .activate_relay_output("r", 0, RelayOutputActivation::default())
+        .activate_relay_output("r", 0, RelayOutputActivation::Toggle)
         .await
         .unwrap();
-    assert_eq!(
-        serde_json::to_value(RelayOutputCommand::Off).unwrap(),
-        json!("off")
-    );
+    let off = ActivateRelayOutput::new("r", 0, RelayOutputActivation::Off);
+    assert_eq!(off.request_body().unwrap(), Some(json!({ "state": "off" })));
 }
 
 #[tokio::test]
@@ -430,7 +428,7 @@ async fn test_output_503_is_an_api_error() {
 
     let client = client_for(&server);
     let relay = client
-        .activate_relay_output("r", 0, RelayOutputActivation::default())
+        .activate_relay_output("r", 0, RelayOutputActivation::Toggle)
         .await;
     assert!(matches!(relay, Err(Error::Api { status: 503, .. })));
     let hub = client

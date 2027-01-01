@@ -1,8 +1,8 @@
 #![cfg(feature = "protect")]
 
 use rustifi::protect::models::event::{
-    EventAlarmType, EventButton, EventInputState, EventMetadata, EventMountType, EventSensorType,
-    EventStatus, ModelUpdate, SmokeTestSource,
+    EventAlarmType, EventInputState, EventMetadata, EventMountType, EventSensorType, EventStatus,
+    ModelUpdate, SmokeTestSource,
 };
 use rustifi::protect::models::{
     DeviceUpdate, ModelKey, ProtectEvent, ProtectEventType, SmartDetectType, WsAction, WsMessage,
@@ -343,7 +343,7 @@ fn test_input_alarm_hub_and_credential_metadata() {
     }));
     assert_eq!(hub.pin.as_deref(), Some("0"));
     assert_eq!(hub.status, Some(EventStatus::Other("alarm".to_owned())));
-    assert_eq!(hub.button, Some(EventButton::Panic));
+    assert_eq!(hub.button, Some(rustifi::protect::models::FobButton::Panic));
     assert_eq!(hub.alarm_type, Some(EventAlarmType::Co));
     assert_eq!(hub.device_id.as_deref(), Some("hub1"));
     assert_eq!(hub.device_name.as_deref(), Some("Front Door Sensor"));

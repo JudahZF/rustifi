@@ -157,11 +157,11 @@ pub struct SensorLeakSettings {
 }
 
 /// Battery level and charge state.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BatteryStatus {
     #[serde(default)]
-    pub percentage: Option<i64>,
+    pub percentage: Option<f64>,
     #[serde(default)]
     pub is_low: Option<bool>,
 }
@@ -204,7 +204,7 @@ pub struct SensorSettings {
     #[serde(default)]
     pub is_enabled: Option<bool>,
     #[serde(default)]
-    pub sensitivity: Option<i64>,
+    pub sensitivity: Option<f64>,
     /// Motion or glass break sensitivity when armed, in percent.
     #[serde(default)]
     pub sensitivity_when_armed: Option<f64>,
@@ -234,7 +234,7 @@ impl Serialize for SensorSettings {
             #[serde(skip_serializing_if = "Option::is_none")]
             is_enabled: Option<bool>,
             #[serde(skip_serializing_if = "Option::is_none")]
-            sensitivity: Option<i64>,
+            sensitivity: Option<f64>,
             #[serde(skip_serializing_if = "Option::is_none")]
             sensitivity_when_armed: Option<f64>,
             #[serde(skip_serializing_if = "Option::is_none")]

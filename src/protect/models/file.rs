@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 /// The kind of a device asset file.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub enum AssetFileType {
     /// Doorbell display animations.
@@ -9,7 +9,6 @@ pub enum AssetFileType {
     /// A type this crate does not know yet. Only valid in responses; the
     /// console rejects requests for it.
     #[serde(other)]
-    #[default]
     Unknown,
 }
 
@@ -58,12 +57,12 @@ impl AssetMimeType {
 }
 
 /// A device asset file stored on the console.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetFile {
     /// Unique ID of the file, including its extension.
     pub name: String,
-    #[serde(default, rename = "type")]
+    #[serde(rename = "type")]
     pub file_type: AssetFileType,
     /// Name of the file when it was uploaded.
     #[serde(default)]

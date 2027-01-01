@@ -35,34 +35,12 @@ pub struct Viewer {
 }
 
 /// Partial update body for `PATCH /viewers/{id}`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 pub struct ViewerPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Liveview ID to display.
-    pub liveview: Option<String>,
-    /// Send `liveview: null` when no replacement ID is supplied.
-    pub clear_liveview: bool,
-}
-
-impl Serialize for ViewerPatch {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // Keep the public Option<String> field source-compatible with existing assignments.
-        #[derive(Serialize)]
-        struct Body<'a> {
-            #[serde(skip_serializing_if = "Option::is_none")]
-            name: Option<&'a str>,
-            #[allow(clippy::option_option)]
-            #[serde(skip_serializing_if = "Option::is_none")]
-            liveview: Option<Option<&'a str>>,
-        }
-        Body {
-            name: self.name.as_deref(),
-            liveview: self
-                .liveview
-                .as_deref()
-                .map(Some)
-                .or_else(|| self.clear_liveview.then_some(None)),
-        }
-        .serialize(serializer)
-    }
+    /// Liveview ID to display, or `Some(None)` to clear it.
+    #[allow(clippy::option_option)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liveview: Option<Option<String>>,
 }

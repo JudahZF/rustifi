@@ -47,9 +47,9 @@ pub use camera::{
 pub use chime::{Chime, ChimePatch, RingSetting};
 pub use common::{ModelKey, ProtectDeviceState, TimestampMillis};
 pub use event::{
-    DeviceUpdate, EventAlarmType, EventButton, EventCredential, EventInputState, EventMetadata,
-    EventMountType, EventSensorType, EventStatus, ModelUpdate, ProtectEvent, ProtectEventType,
-    SmartDetectType, SmokeTestSource, WsAction, WsMessage,
+    DeviceUpdate, EventAlarmType, EventCredential, EventInputState, EventMetadata, EventMountType,
+    EventSensorType, EventStatus, ModelUpdate, ProtectEvent, ProtectEventType, SmartDetectType,
+    SmokeTestSource, WsAction, WsMessage,
 };
 pub use external_arm_profile::{
     ExternalArmDay, ExternalArmInterval, ExternalArmPin, ExternalArmPinCode, ExternalArmProfile,
@@ -73,8 +73,8 @@ pub use nvr::{
 pub use pos::{PosLineItem, PosLocation, PosTransaction, PosTransactionResult, PosTransactionType};
 pub use relay::{
     Relay, RelayInput, RelayInputActionTrigger, RelayInputActionType, RelayInputState,
-    RelayLedSettings, RelayOutput, RelayOutputActivation, RelayOutputCommand,
-    RelayOutputRebootState, RelayOutputState, RelayOutputType, RelayPatch,
+    RelayLedSettings, RelayOutput, RelayOutputActivation, RelayOutputRebootState, RelayOutputState,
+    RelayOutputType, RelayPatch,
 };
 pub use sensor::{
     BatteryStatus, Sensor, SensorAlarmSettings, SensorFeatureFlags,

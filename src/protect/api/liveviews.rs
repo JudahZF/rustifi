@@ -67,16 +67,12 @@ impl Endpoint for CreateLiveview {
 /// Endpoint: PATCH /proxy/protect/integration/v1/liveviews/{id}
 #[derive(Debug, Clone)]
 pub struct PatchLiveview {
-    pub liveview_id: String,
     pub liveview: Liveview,
 }
 
 impl PatchLiveview {
-    pub fn new(liveview_id: impl Into<String>, liveview: Liveview) -> Self {
-        Self {
-            liveview_id: liveview_id.into(),
-            liveview,
-        }
+    pub fn new(liveview: Liveview) -> Self {
+        Self { liveview }
     }
 }
 
@@ -86,7 +82,7 @@ impl Endpoint for PatchLiveview {
     type Response = Liveview;
 
     fn build_path(&self) -> String {
-        format!("liveviews/{}", super::encode_id(&self.liveview_id))
+        format!("liveviews/{}", super::encode_id(&self.liveview.id))
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
@@ -110,11 +106,11 @@ impl ProtectClient {
         self.execute(&CreateLiveview::new(liveview)).await
     }
 
-    /// Update a live view.
+    /// Update the live view with `liveview.id`.
     ///
     /// The spec requires the complete object, so fetch it with
     /// [`liveview`](Self::liveview), edit it and pass it here.
-    pub async fn patch_liveview(&self, id: &str, liveview: Liveview) -> Result<Liveview> {
-        self.execute(&PatchLiveview::new(id, liveview)).await
+    pub async fn patch_liveview(&self, liveview: Liveview) -> Result<Liveview> {
+        self.execute(&PatchLiveview::new(liveview)).await
     }
 }

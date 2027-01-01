@@ -113,7 +113,9 @@ async fn camera_ids_are_encoded_in_every_path() {
     assert!(client.create_talkback_session(id).await.is_err());
     assert!(client.disable_camera_mic_permanently(id).await.is_err());
     assert!(client.liveview(id).await.is_err());
-    assert!(client.patch_liveview(id, liveview()).await.is_err());
+    let mut liveview = liveview();
+    liveview.id = id.into();
+    assert!(client.patch_liveview(liveview).await.is_err());
     assert!(client
         .ingest_pos_transaction(id, transaction)
         .await
@@ -276,7 +278,7 @@ async fn fetched_liveview_can_be_edited_and_patched() {
     let mut expected = liveview_json();
     expected["name"] = json!("Doors");
     let (server, client) = serve("PATCH", "liveviews/lv1", ok(&expected)).await;
-    let patched = client.patch_liveview("lv1", edited).await.unwrap();
+    let patched = client.patch_liveview(edited).await.unwrap();
     assert_eq!(patched.name, "Doors");
     let body: Value = only_request(&server).await.body_json().unwrap();
     assert_eq!(body, expected);

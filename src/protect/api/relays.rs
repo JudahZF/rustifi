@@ -2,7 +2,7 @@ use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::error::Result;
 use crate::protect::models::relay::{Relay, RelayOutputActivation, RelayPatch};
 use crate::protect::ProtectClient;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Fetch all relays.
 /// Endpoint: GET /proxy/protect/integration/v1/relays
@@ -109,7 +109,16 @@ impl Endpoint for ActivateRelayOutput {
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(self.activation)?))
+        Ok(Some(match self.activation {
+            RelayOutputActivation::Toggle => json!({}),
+            RelayOutputActivation::On {
+                pulse_duration: None,
+            } => json!({ "state": "on" }),
+            RelayOutputActivation::On {
+                pulse_duration: Some(ms),
+            } => json!({ "state": "on", "pulseDuration": ms }),
+            RelayOutputActivation::Off => json!({ "state": "off" }),
+        }))
     }
 }
 
@@ -129,7 +138,7 @@ impl ProtectClient {
         self.execute(&PatchRelay::new(id, patch)).await
     }
 
-    /// Turn a relay output on or off. The default `activation` toggles it.
+    /// Turn a relay output on or off, or toggle it.
     pub async fn activate_relay_output(
         &self,
         id: &str,

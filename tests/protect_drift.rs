@@ -191,7 +191,7 @@ async fn viewer_can_clear_or_replace_a_liveview() {
     )
     .await;
     let patch = ViewerPatch {
-        clear_liveview: true,
+        liveview: Some(None),
         ..Default::default()
     };
     let viewer = client.patch_viewer("a/b", patch).await.unwrap();
@@ -200,7 +200,7 @@ async fn viewer_can_clear_or_replace_a_liveview() {
     assert_eq!(viewer.liveview, None);
     assert_eq!(json!(ViewerPatch::default()), json!({}));
     let assign = ViewerPatch {
-        liveview: Some("view".into()),
+        liveview: Some(Some("view".into())),
         ..Default::default()
     };
     assert_eq!(json!(assign), json!({"liveview":"view"}));
@@ -225,7 +225,7 @@ async fn sensor_alarm_schedule_thresholds_and_wireless_state() {
             "lightSettings":{"highThreshold":null},"humiditySettings":{},
             "temperatureSettings":{"margin":0.1,"lowThreshold":null,"highThreshold":26.5},
             "isOpened":null,"openStatusChangedAt":null,"isMotionDetected":true,
-            "motionDetectedAt":123,"motionSettings":{"sensitivity":30},
+            "motionDetectedAt":123,"motionSettings":{"sensitivity":30.5},
             "glassBreakSettings":{"isEnabled":true,"sensitivityWhenArmed":80.5},
             "scheduleMode":"when_armed","armProfileIds":null,"hasCustomSensitivityWhenArmed":true,
             "alarmTriggeredAt":456,"alarmSettings":{"isEnabled":true},

@@ -167,7 +167,7 @@ async fn test_bridges_list() {
     assert_eq!(first.model_key, ModelKey::Bridge);
     assert_eq!(first.state, ProtectDeviceState::Connected);
     assert_eq!(first.name, "Garage Bridge");
-    assert_eq!(first.device_type.as_deref(), Some("UFP-UAP-B"));
+    assert_eq!(first.type_field.as_deref(), Some("UFP-UAP-B"));
     assert_eq!(
         first.guid.as_deref(),
         Some("6b8fdd7c-7e4c-4156-bb39-be05ca855491")
@@ -180,7 +180,7 @@ async fn test_bridges_list() {
     let second = &bridges[1];
     assert_eq!(second.state, ProtectDeviceState::Unknown);
     assert_eq!(second.name, "");
-    assert_eq!(second.device_type, None);
+    assert_eq!(second.type_field, None);
     assert_eq!(second.platform, None);
     assert_eq!(second.clients, []);
 }
@@ -208,7 +208,7 @@ async fn test_fob_parses_every_field() {
 
     let fob = client_for(&server).fob("fob1").await.unwrap();
     assert_eq!(fob.model_key, ModelKey::Fob);
-    assert_eq!(fob.device_type.as_deref(), Some("UP-Keypad"));
+    assert_eq!(fob.type_field.as_deref(), Some("UP-Keypad"));
     assert_eq!(fob.away_state, FobAwayState::NoRecentHeartbeat);
     assert_eq!(fob.button_labels, FobButtonLabels::SecurityActions);
 

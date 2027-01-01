@@ -181,10 +181,10 @@ fn test_sensor_deserialization() {
 
     let sensor: Sensor = serde_json::from_value(json_data).unwrap();
     assert_eq!(sensor.mount_type.as_deref(), Some("door"));
-    assert_eq!(sensor.battery_status.unwrap().percentage, Some(87));
+    assert_eq!(sensor.battery_status.unwrap().percentage, Some(87.0));
     let stats = sensor.stats.unwrap();
     assert_eq!(stats.temperature.unwrap().value, Some(21.5));
-    assert_eq!(sensor.motion_settings.unwrap().sensitivity, Some(80));
+    assert_eq!(sensor.motion_settings.unwrap().sensitivity, Some(80.0));
 }
 
 #[test]

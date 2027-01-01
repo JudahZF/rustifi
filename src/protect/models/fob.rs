@@ -17,7 +17,7 @@ pub struct Fob {
     pub name: String,
     /// Device model name.
     #[serde(default, rename = "type")]
-    pub device_type: Option<String>,
+    pub type_field: Option<String>,
     /// Stable identifier for the device model.
     #[serde(default)]
     pub guid: Option<String>,

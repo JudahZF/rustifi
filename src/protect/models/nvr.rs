@@ -50,7 +50,7 @@ pub struct Nvr {
 
 /// Features exposed by the Protect console.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct NvrFeatureFlags {
     /// When true, use the external arm profile endpoints for arming state.
     pub use_external_alarm_manager: bool,
@@ -103,29 +103,23 @@ pub enum NvrArmStatus {
 
 /// Local Alarm Manager profile, timing, and breach information.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct NvrArmMode {
     /// Current arming status.
     pub status: NvrArmStatus,
     /// Selected profile.
-    #[serde(default)]
     pub arm_profile_id: Option<String>,
     /// Time the current profile became armed.
-    #[serde(default)]
     pub armed_at: Option<TimestampMillis>,
     /// Scheduled arming time.
-    #[serde(default)]
     pub will_be_armed_at: Option<TimestampMillis>,
     /// Time a breach was detected.
-    #[serde(default)]
     pub breach_detected_at: Option<TimestampMillis>,
     /// Number of detected breach events.
     pub breach_event_count: u64,
     /// Event that caused the breach.
-    #[serde(default)]
     pub breach_trigger_event_id: Option<String>,
     /// Event representing the breach.
-    #[serde(default)]
     pub breach_event_id: Option<String>,
 }
 
