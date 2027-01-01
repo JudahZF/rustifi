@@ -1,3 +1,4 @@
+use crate::api::devices::page_params;
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::firewall::{
@@ -17,13 +18,42 @@ use serde_json::Value;
 #[derive(Debug, Clone)]
 pub struct GetFirewallZones {
     pub site_id: String,
+    pub offset: Option<usize>,
+    /// Page size, at most 200. The controller defaults to 25.
+    pub limit: Option<usize>,
+    /// Filter expression, e.g. `name.like('guest*')`.
+    pub filter: Option<String>,
 }
 
 impl GetFirewallZones {
     pub fn new(site_id: impl Into<String>) -> Self {
         Self {
             site_id: site_id.into(),
+            offset: None,
+            limit: None,
+            filter: None,
         }
+    }
+
+    /// Set the page offset.
+    #[must_use]
+    pub fn offset(mut self, offset: usize) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+
+    /// Set the page size, at most 200.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Set a filter expression, e.g. `name.like('guest*')`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
+        self
     }
 }
 
@@ -34,6 +64,10 @@ impl Endpoint for GetFirewallZones {
 
     fn build_path(&self) -> String {
         format!("sites/{}/firewall/zones", encode_id(&self.site_id))
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -198,13 +232,42 @@ impl Endpoint for DeleteFirewallZone {
 #[derive(Debug, Clone)]
 pub struct GetFirewallPolicies {
     pub site_id: String,
+    pub offset: Option<usize>,
+    /// Page size, at most 200. The controller defaults to 25.
+    pub limit: Option<usize>,
+    /// Filter expression, e.g. `metadata.origin.eq('USER_DEFINED')`.
+    pub filter: Option<String>,
 }
 
 impl GetFirewallPolicies {
     pub fn new(site_id: impl Into<String>) -> Self {
         Self {
             site_id: site_id.into(),
+            offset: None,
+            limit: None,
+            filter: None,
         }
+    }
+
+    /// Set the page offset.
+    #[must_use]
+    pub fn offset(mut self, offset: usize) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+
+    /// Set the page size, at most 200.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Set a filter expression, e.g. `metadata.origin.eq('USER_DEFINED')`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
+        self
     }
 }
 
@@ -215,6 +278,10 @@ impl Endpoint for GetFirewallPolicies {
 
     fn build_path(&self) -> String {
         format!("sites/{}/firewall/policies", encode_id(&self.site_id))
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -427,6 +494,83 @@ impl Endpoint for UpdateFirewallPolicy {
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
         Ok(Some(serde_json::to_value(&self.request)?))
+    }
+}
+
+/// Request body for patching a firewall policy.
+///
+/// Fields left as `None` are not sent and keep their current value. To change
+/// anything else, use [`UpdateFirewallPolicy`].
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FirewallPolicyPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logging_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_flow_enabled: Option<bool>,
+}
+
+impl FirewallPolicyPatch {
+    /// Start an empty patch.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Send matches to the remote syslog server.
+    #[must_use]
+    pub fn logging_enabled(mut self, enabled: bool) -> Self {
+        self.logging_enabled = Some(enabled);
+        self
+    }
+
+    /// Report matches in Insights Flows. The controller ignores this for the
+    /// predefined Allow Return Traffic policies and the predefined policies
+    /// that allow only multicast or IPv6 neighbor discovery traffic.
+    #[must_use]
+    pub fn report_flow_enabled(mut self, enabled: bool) -> Self {
+        self.report_flow_enabled = Some(enabled);
+        self
+    }
+}
+
+/// Change the logging settings of a firewall policy.
+/// Endpoint: PATCH /v1/sites/{siteId}/firewall/policies/{id}
+#[derive(Debug, Clone)]
+pub struct PatchFirewallPolicy {
+    pub site_id: String,
+    pub id: String,
+    pub patch: FirewallPolicyPatch,
+}
+
+impl PatchFirewallPolicy {
+    pub fn new(
+        site_id: impl Into<String>,
+        id: impl Into<String>,
+        patch: FirewallPolicyPatch,
+    ) -> Self {
+        Self {
+            site_id: site_id.into(),
+            id: id.into(),
+            patch,
+        }
+    }
+}
+
+impl Endpoint for PatchFirewallPolicy {
+    const PATH: &'static str = "sites/{site_id}/firewall/policies/{id}";
+    const METHOD: HttpMethod = HttpMethod::Patch;
+    type Response = MutationResponse<FirewallPolicy>;
+
+    fn build_path(&self) -> String {
+        format!(
+            "sites/{}/firewall/policies/{}",
+            encode_id(&self.site_id),
+            encode_id(&self.id)
+        )
+    }
+
+    fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
+        Ok(Some(serde_json::to_value(self.patch)?))
     }
 }
 

@@ -7,6 +7,9 @@ use serde_json::Value;
 
 /// Fetch all clients for a specific site with optional pagination.
 /// Endpoint: GET /v1/sites/{site_id}/clients
+///
+/// Use `.filter()` with `id`, `type`, `macAddress`, `ipAddress`, `connectedAt`,
+/// `access.type`, or `access.authorized`.
 #[derive(Debug, Clone)]
 pub struct GetClients {
     pub site_id: String,
@@ -58,14 +61,7 @@ impl Endpoint for GetClients {
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        let mut params = vec![];
-        if let Some(offset) = self.offset {
-            params.push(("offset", offset.to_string()));
-        }
-        if let Some(limit) = self.limit {
-            params.push(("limit", limit.to_string()));
-        }
-        params
+        crate::api::devices::page_params(self.offset, self.limit, None)
     }
 }
 
@@ -125,6 +121,36 @@ pub struct GuestAccessLimits {
     pub rx_rate_limit_kbps: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tx_rate_limit_kbps: Option<u64>,
+}
+
+impl GuestAccessLimits {
+    /// Limit the duration of the authorization in minutes.
+    #[must_use]
+    pub fn time_limit_minutes(mut self, limit: u64) -> Self {
+        self.time_limit_minutes = Some(limit);
+        self
+    }
+
+    /// Limit total data usage in megabytes.
+    #[must_use]
+    pub fn data_usage_limit_mbytes(mut self, limit: u64) -> Self {
+        self.data_usage_limit_mbytes = Some(limit);
+        self
+    }
+
+    /// Limit the download rate in kilobits per second.
+    #[must_use]
+    pub fn rx_rate_limit_kbps(mut self, limit: u64) -> Self {
+        self.rx_rate_limit_kbps = Some(limit);
+        self
+    }
+
+    /// Limit the upload rate in kilobits per second.
+    #[must_use]
+    pub fn tx_rate_limit_kbps(mut self, limit: u64) -> Self {
+        self.tx_rate_limit_kbps = Some(limit);
+        self
+    }
 }
 
 /// Result of granting or revoking guest network access.

@@ -111,6 +111,7 @@ fn wifi_broadcast_overview_and_details_parse_spec_shape() {
             wpa3_fast_roaming_enabled: false,
             fast_roaming_enabled: None,
             group_rekey_interval_seconds: None,
+            radius_configuration: None,
         }
     );
     assert!(details.hide_name);

@@ -1,14 +1,14 @@
 use serde::Deserialize;
 use std::fmt;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::str::FromStr;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IpAddress(pub Ipv4Addr);
+pub struct IpAddress(pub IpAddr);
 
 impl IpAddress {
-    pub fn new(addr: Ipv4Addr) -> Self {
-        IpAddress(addr)
+    pub fn new(addr: impl Into<IpAddr>) -> Self {
+        IpAddress(addr.into())
     }
 }
 
@@ -20,7 +20,7 @@ impl fmt::Display for IpAddress {
 
 impl Default for IpAddress {
     fn default() -> Self {
-        IpAddress(Ipv4Addr::UNSPECIFIED)
+        IpAddress(Ipv4Addr::UNSPECIFIED.into())
     }
 }
 
@@ -30,7 +30,7 @@ impl<'de> Deserialize<'de> for IpAddress {
         D: serde::Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        let addr = Ipv4Addr::from_str(&s).map_err(serde::de::Error::custom)?;
+        let addr = IpAddr::from_str(&s).map_err(serde::de::Error::custom)?;
         Ok(IpAddress(addr))
     }
 }

@@ -70,13 +70,16 @@ println!("{} of {} devices", page.count, page.total_count);
 
 | Module | Endpoints |
 | --- | --- |
+| `info` | application version |
 | `sites` | list |
-| `devices` | list, get, latest statistics, pending, adopt, restart, port power cycle |
+| `devices` | list, get, latest statistics, pending, adopt, remove, restart, port power cycle |
 | `clients` | list, get, authorize and unauthorize guest access |
-| `networks` | CRUD |
+| `networks` | CRUD, references |
 | `wifi` | broadcasts: CRUD |
-| `hotspot` | vouchers: list, get, generate, delete |
-| `firewall` | zones: CRUD; policies: CRUD, get and set order |
+| `hotspot` | vouchers: list, get, generate, delete one or by filter |
+| `guests` | hotspot guests: list, get, end access for one or by filter; personal WiFi password: issue, revoke |
+| `firewall` | zones: CRUD; policies: CRUD, patch, get and set order |
+| `switching` | read only: LAGs, MC-LAG domains, switch stacks |
 | `acl` | ACL rules: CRUD, get and set order |
 | `dns` | DNS policies: CRUD |
 | `traffic` | traffic matching lists: CRUD |

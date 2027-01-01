@@ -1,8 +1,11 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::wifi::{
-    StandardWifiSettings, WifiBroadcast, WifiBroadcastDetails, WifiBroadcastKind,
-    WifiNetworkReference, WifiSecurityConfiguration,
+    BroadcastingDeviceFilter, StandardWifiSettings, WifiBasicDataRates, WifiBlackoutSchedule,
+    WifiBroadcast, WifiBroadcastDetails, WifiBroadcastKind, WifiClientFilteringPolicy,
+    WifiDnsAssistance, WifiDtimPeriods, WifiHandoffSuggestions, WifiHotspotConfiguration,
+    WifiMdnsProxyConfiguration, WifiMulticastFilteringPolicy, WifiNetworkReference,
+    WifiSecurityConfiguration,
 };
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::Serialize;
@@ -10,6 +13,12 @@ use serde_json::{Map, Value};
 
 /// Fetch all WiFi broadcasts (SSIDs) for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/wifi/broadcasts
+///
+/// Use `.filter()` with `type`, `id`, `enabled`, `name`, `broadcastingFrequenciesGHz`,
+/// `metadata.origin`, `network.type`, `network.networkId`,
+/// `securityConfiguration.type`, `broadcastingDeviceFilter.type`,
+/// `broadcastingDeviceFilter.deviceIds`, `broadcastingDeviceFilter.deviceTagIds`, or
+/// `hotspotConfiguration.type`.
 #[derive(Debug, Clone)]
 pub struct GetWifiBroadcasts {
     pub site_id: String,
@@ -72,12 +81,11 @@ impl Endpoint for GetWifiBroadcast {
 /// is off. Updates use `PUT`, which replaces the whole broadcast, so set every
 /// field you want to keep.
 ///
-/// `extra` holds fields this crate does not model (for example
-/// `hotspotConfiguration` or `blackoutScheduleConfiguration`). They are merged
-/// into the top level of the JSON body; do not repeat a modeled field there.
+/// `extra` holds additional top-level fields from newer controllers.
+/// Do not repeat a modeled field there.
 // The bools are independent API flags, not states.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiBroadcastRequest {
     /// The SSID.
@@ -98,11 +106,81 @@ pub struct WifiBroadcastRequest {
     /// Network for clients. `None` lets the controller choose.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network: Option<WifiNetworkReference>,
+    /// Set the basic rates for 2.4 and 5 GHz.
+    #[serde(
+        rename = "basicDataRateKbpsByFrequencyGHz",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub basic_data_rate_kbps_by_frequency_ghz: Option<WifiBasicDataRates>,
+    /// Schedule periods when broadcasting is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blackout_schedule_configuration: Option<WifiBlackoutSchedule>,
+    /// Restrict broadcasting to selected devices or tags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub broadcasting_device_filter: Option<BroadcastingDeviceFilter>,
+    /// Filter clients by MAC address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_filtering_policy: Option<WifiClientFilteringPolicy>,
+    /// Configure mDNS filtering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mdns_proxy_configuration: Option<WifiMdnsProxyConfiguration>,
+    /// Filter multicast traffic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multicast_filtering_policy: Option<WifiMulticastFilteringPolicy>,
+    /// Configure failover DNS for standard broadcasts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns_assistance_configuration: Option<WifiDnsAssistance>,
+    /// Override per-band DTIM periods for standard broadcasts.
+    #[serde(
+        rename = "dtimPeriodByFrequencyGHzOverride",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub dtim_period_by_frequency_ghz_override: Option<WifiDtimPeriods>,
+    /// Set roaming thresholds for standard broadcasts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff_suggestions_configuration: Option<WifiHandoffSuggestions>,
+    /// Select the hotspot mode for standard broadcasts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hotspot_configuration: Option<WifiHotspotConfiguration>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
+impl std::fmt::Debug for WifiBroadcastRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WifiBroadcastRequest")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("security_configuration", &self.security_configuration)
+            .finish_non_exhaustive()
+    }
+}
+
 impl WifiBroadcastRequest {
+    /// Serialize the request, rejecting option combinations that the API refuses.
+    fn to_body(&self) -> Result<Value, serde_json::Error> {
+        use serde::ser::Error as _;
+
+        if matches!(self.kind, WifiBroadcastKind::IotOptimized)
+            && (self.dns_assistance_configuration.is_some()
+                || self.dtim_period_by_frequency_ghz_override.is_some()
+                || self.handoff_suggestions_configuration.is_some()
+                || self.hotspot_configuration.is_some())
+        {
+            return Err(serde_json::Error::custom("DNS assistance, DTIM overrides, handoff suggestions and hotspots require a standard WiFi broadcast"));
+        }
+        if self.dtim_period_2g_locked_to_3
+            && self
+                .dtim_period_by_frequency_ghz_override
+                .is_some_and(|periods| periods.ghz_2_4 != 3)
+        {
+            return Err(serde_json::Error::custom(
+                "the 2.4 GHz DTIM period must be 3 while it is locked to 3",
+            ));
+        }
+        serde_json::to_value(self)
+    }
+
     /// Start a `STANDARD`, enabled broadcast with the given SSID and security.
     pub fn new(name: impl Into<String>, security_configuration: WifiSecurityConfiguration) -> Self {
         Self {
@@ -117,6 +195,16 @@ impl WifiBroadcastRequest {
             channel_2g_locked_to_6: false,
             dtim_period_2g_locked_to_3: false,
             network: None,
+            basic_data_rate_kbps_by_frequency_ghz: None,
+            blackout_schedule_configuration: None,
+            broadcasting_device_filter: None,
+            client_filtering_policy: None,
+            mdns_proxy_configuration: None,
+            multicast_filtering_policy: None,
+            dns_assistance_configuration: None,
+            dtim_period_by_frequency_ghz_override: None,
+            handoff_suggestions_configuration: None,
+            hotspot_configuration: None,
             extra: Map::new(),
         }
     }
@@ -185,6 +273,76 @@ impl WifiBroadcastRequest {
         self
     }
 
+    /// Set the basic rates for 2.4 and 5 GHz.
+    #[must_use]
+    pub fn basic_data_rate_kbps_by_frequency_ghz(mut self, value: WifiBasicDataRates) -> Self {
+        self.basic_data_rate_kbps_by_frequency_ghz = Some(value);
+        self
+    }
+
+    /// Schedule periods when broadcasting is disabled.
+    #[must_use]
+    pub fn blackout_schedule_configuration(mut self, value: WifiBlackoutSchedule) -> Self {
+        self.blackout_schedule_configuration = Some(value);
+        self
+    }
+
+    /// Restrict broadcasting to selected devices or tags.
+    #[must_use]
+    pub fn broadcasting_device_filter(mut self, value: BroadcastingDeviceFilter) -> Self {
+        self.broadcasting_device_filter = Some(value);
+        self
+    }
+
+    /// Filter clients by MAC address.
+    #[must_use]
+    pub fn client_filtering_policy(mut self, value: WifiClientFilteringPolicy) -> Self {
+        self.client_filtering_policy = Some(value);
+        self
+    }
+
+    /// Configure mDNS filtering.
+    #[must_use]
+    pub fn mdns_proxy_configuration(mut self, value: WifiMdnsProxyConfiguration) -> Self {
+        self.mdns_proxy_configuration = Some(value);
+        self
+    }
+
+    /// Filter multicast traffic.
+    #[must_use]
+    pub fn multicast_filtering_policy(mut self, value: WifiMulticastFilteringPolicy) -> Self {
+        self.multicast_filtering_policy = Some(value);
+        self
+    }
+
+    /// Configure failover DNS for standard broadcasts.
+    #[must_use]
+    pub fn dns_assistance_configuration(mut self, value: WifiDnsAssistance) -> Self {
+        self.dns_assistance_configuration = Some(value);
+        self
+    }
+
+    /// Override per-band DTIM periods for standard broadcasts.
+    #[must_use]
+    pub fn dtim_period_by_frequency_ghz_override(mut self, value: WifiDtimPeriods) -> Self {
+        self.dtim_period_by_frequency_ghz_override = Some(value);
+        self
+    }
+
+    /// Set roaming thresholds for standard broadcasts.
+    #[must_use]
+    pub fn handoff_suggestions_configuration(mut self, value: WifiHandoffSuggestions) -> Self {
+        self.handoff_suggestions_configuration = Some(value);
+        self
+    }
+
+    /// Select the hotspot mode for standard broadcasts.
+    #[must_use]
+    pub fn hotspot_configuration(mut self, value: WifiHotspotConfiguration) -> Self {
+        self.hotspot_configuration = Some(value);
+        self
+    }
+
     /// Add a top-level field that this crate does not model.
     #[must_use]
     pub fn extra_field(mut self, key: impl Into<String>, value: Value) -> Self {
@@ -220,7 +378,7 @@ impl Endpoint for CreateWifiBroadcast {
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(&self.request)?))
+        self.request.to_body().map(Some)
     }
 }
 
@@ -261,7 +419,7 @@ impl Endpoint for UpdateWifiBroadcast {
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(&self.request)?))
+        self.request.to_body().map(Some)
     }
 }
 
@@ -271,6 +429,8 @@ impl Endpoint for UpdateWifiBroadcast {
 pub struct DeleteWifiBroadcast {
     pub site_id: String,
     pub id: String,
+    /// Override deletion protections when requested.
+    pub force: Option<bool>,
 }
 
 impl DeleteWifiBroadcast {
@@ -278,7 +438,15 @@ impl DeleteWifiBroadcast {
         Self {
             site_id: site_id.into(),
             id: id.into(),
+            force: None,
         }
+    }
+
+    /// Explicitly set the controller's force flag.
+    #[must_use]
+    pub fn force(mut self, force: bool) -> Self {
+        self.force = Some(force);
+        self
     }
 }
 
@@ -286,6 +454,13 @@ impl Endpoint for DeleteWifiBroadcast {
     const PATH: &'static str = "sites/{site_id}/wifi/broadcasts/{id}";
     const METHOD: HttpMethod = HttpMethod::Delete;
     type Response = DeleteResponse;
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        self.force
+            .map(|value| ("force", value.to_string()))
+            .into_iter()
+            .collect()
+    }
 
     fn build_path(&self) -> String {
         format!(

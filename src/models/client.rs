@@ -1,4 +1,5 @@
-use crate::models::common::IpAddress;
+use crate::api::clients::GuestAuthorization;
+use crate::models::common::{IpAddress, MacAddress};
 use serde::Deserialize;
 
 /// Client type from the new API format.
@@ -8,6 +9,10 @@ pub enum ClientType {
     Wired,
     #[serde(alias = "WIRELESS")]
     Wireless,
+    #[serde(alias = "VPN")]
+    Vpn,
+    #[serde(alias = "TELEPORT")]
+    Teleport,
     #[serde(other)]
     #[default]
     Unknown,
@@ -34,6 +39,12 @@ pub enum AccessType {
 pub struct ClientAccess {
     #[serde(default, rename = "type")]
     pub access_type: AccessType,
+    /// Whether a guest currently has network access.
+    #[serde(default)]
+    pub authorized: Option<bool>,
+    /// Guest authorization. Only set when fetching a single client.
+    #[serde(default)]
+    pub authorization: Option<GuestAuthorization>,
 }
 
 /// Client from the new site-scoped API.
@@ -44,7 +55,7 @@ pub struct Client {
     /// Unique client identifier.
     pub id: String,
 
-    /// Type of connection (wired or wireless).
+    /// Type of connection.
     #[serde(default, rename = "type")]
     pub client_type: ClientType,
 
@@ -59,6 +70,10 @@ pub struct Client {
     /// IP address assigned to the client.
     #[serde(default)]
     pub ip_address: Option<IpAddress>,
+
+    /// MAC address. Not set for VPN and Teleport clients.
+    #[serde(default)]
+    pub mac_address: Option<MacAddress>,
 
     /// Access configuration (default, blocked, allowed, or guest).
     #[serde(default)]

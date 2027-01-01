@@ -61,6 +61,7 @@ fn wifi_broadcast_request_sends_type_security_and_required_flags() {
             },
             fast_roaming_enabled: None,
             group_rekey_interval_seconds: None,
+            radius_configuration: None,
         },
     )
     .kind(WifiBroadcastKind::IotOptimized)

@@ -1,3 +1,4 @@
+use crate::api::devices::page_params;
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::EntityMetadata;
@@ -102,13 +103,42 @@ pub struct Network {
 #[derive(Debug, Clone)]
 pub struct GetNetworks {
     pub site_id: String,
+    pub offset: Option<usize>,
+    /// Page size, at most 200. The controller defaults to 25.
+    pub limit: Option<usize>,
+    /// Filter expression, e.g. `name.like('guest*')`.
+    pub filter: Option<String>,
 }
 
 impl GetNetworks {
     pub fn new(site_id: impl Into<String>) -> Self {
         Self {
             site_id: site_id.into(),
+            offset: None,
+            limit: None,
+            filter: None,
         }
+    }
+
+    /// Set the page offset.
+    #[must_use]
+    pub fn offset(mut self, offset: usize) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+
+    /// Set the page size, at most 200.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Set a filter expression, e.g. `name.like('guest*')`.
+    #[must_use]
+    pub fn filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
+        self
     }
 }
 
@@ -119,6 +149,10 @@ impl Endpoint for GetNetworks {
 
     fn build_path(&self) -> String {
         format!("sites/{}/networks", encode_id(&self.site_id))
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -341,6 +375,9 @@ impl Endpoint for UpdateNetwork {
 pub struct DeleteNetwork {
     pub site_id: String,
     pub id: String,
+    /// Sent as the `force` query parameter. The controller treats `None` as
+    /// `false`.
+    pub force: Option<bool>,
 }
 
 impl DeleteNetwork {
@@ -348,7 +385,16 @@ impl DeleteNetwork {
         Self {
             site_id: site_id.into(),
             id: id.into(),
+            force: None,
         }
+    }
+
+    /// Force the delete. Default: `false`. Check what still uses the network
+    /// with [`GetNetworkReferences`].
+    #[must_use]
+    pub fn force(mut self, force: bool) -> Self {
+        self.force = Some(force);
+        self
     }
 }
 
@@ -362,6 +408,87 @@ impl Endpoint for DeleteNetwork {
             "sites/{}/networks/{}",
             encode_id(&self.site_id),
             encode_id(&self.id)
+        )
+    }
+
+    fn query_params(&self) -> Vec<(&'static str, String)> {
+        self.force
+            .map(|force| ("force", force.to_string()))
+            .into_iter()
+            .collect()
+    }
+}
+
+/// Kind of resource that refers to a network.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum NetworkReferenceType {
+    Client,
+    Device,
+    StaticRoute,
+    OspfRoute,
+    NextAi,
+    Wifi,
+    NatRule,
+    SdWan,
+    Wan,
+    #[serde(other)]
+    Unknown,
+}
+
+/// One resource that refers to a network.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkReference {
+    pub reference_id: String,
+}
+
+/// All references to a network from one kind of resource.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkReferenceResource {
+    pub resource_type: NetworkReferenceType,
+    /// Number of references of this type.
+    pub reference_count: u32,
+    /// The references. `None` if the API has no model for `resource_type`.
+    #[serde(default)]
+    pub references: Option<Vec<NetworkReference>>,
+}
+
+/// Resources that refer to a network, grouped by type.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkReferences {
+    pub reference_resources: Vec<NetworkReferenceResource>,
+}
+
+/// Fetch the resources that refer to a network.
+/// Endpoint: GET /v1/sites/{siteId}/networks/{networkId}/references
+#[derive(Debug, Clone)]
+pub struct GetNetworkReferences {
+    pub site_id: String,
+    pub network_id: String,
+}
+
+impl GetNetworkReferences {
+    pub fn new(site_id: impl Into<String>, network_id: impl Into<String>) -> Self {
+        Self {
+            site_id: site_id.into(),
+            network_id: network_id.into(),
+        }
+    }
+}
+
+impl Endpoint for GetNetworkReferences {
+    const PATH: &'static str = "sites/{site_id}/networks/{network_id}/references";
+    const METHOD: HttpMethod = HttpMethod::Get;
+    type Response = NetworkReferences;
+
+    fn build_path(&self) -> String {
+        format!(
+            "sites/{}/networks/{}/references",
+            encode_id(&self.site_id),
+            encode_id(&self.network_id)
         )
     }
 }

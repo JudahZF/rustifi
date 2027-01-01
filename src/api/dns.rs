@@ -107,6 +107,10 @@ pub enum DnsPolicyRecord {
 
 /// Fetch all DNS policies for a specific site.
 /// Endpoint: GET /v1/sites/{siteId}/dns/policies
+///
+/// Use `.filter()` with `type`, `id`, `enabled`, `domain`, `ipv4Address`,
+/// `ipv6Address`, `targetDomain`, `mailServerDomain`, `text`, `serverDomain`,
+/// `ipAddress`, `ttlSeconds`, `priority`, `service`, `protocol`, `port`, or `weight`.
 #[derive(Debug, Clone)]
 pub struct GetDnsPolicies {
     pub site_id: String,
