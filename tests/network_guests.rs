@@ -243,7 +243,7 @@ async fn errors_do_not_leak_passwords_or_voucher_codes() {
     let server = serve(
         "POST",
         &format!("{GUESTS}/guest-1/personal-wifi-password"),
-        ok(json!({ "ssid": "Hotel", "password": "x", "chosenByGuest": "hunter2-wifi" })),
+        ok(json!({ "ssid": "Hotel", "password": 48_614_095, "chosenByGuest": false })),
     )
     .await;
     let parse = client_for(&server)
@@ -255,14 +255,14 @@ async fn errors_do_not_leak_passwords_or_voucher_codes() {
     // Nothing listens on port 1, so the request fails to connect.
     let connect = UnifiClient::with_api_key("http://127.0.0.1:1", "test-api-key")
         .unwrap()
-        .execute(&GetVouchers::new("site-1").filter("code.eq('hunter2-code')"))
+        .execute(&GetVouchers::new("site-1").filter("code.eq('48614095')"))
         .await
         .unwrap_err();
     assert!(matches!(connect, Error::Request(_)), "{connect:?}");
 
     for error in [parse, connect] {
         let text = format!("{error} {error:?}");
-        assert!(!text.contains("hunter2"), "{text}");
+        assert!(!text.contains("48614095"), "{text}");
     }
 }
 
