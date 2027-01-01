@@ -1,5 +1,7 @@
 use crate::api::endpoint::{Endpoint, HttpMethod};
+use crate::error::Result;
 use crate::protect::models::{Camera, CameraPatch, RtspsQuality, RtspsStreams};
+use crate::protect::ProtectClient;
 use serde_json::Value;
 
 /// Fetch all cameras.
@@ -94,7 +96,10 @@ impl Endpoint for GetRtspsStreams {
     }
 }
 
-/// Provision RTSPS streams for the given qualities.
+/// Provision RTSPS streams for the given qualities (at least one).
+///
+/// [`RtspsQuality::Package`] only works on cameras with a package camera.
+///
 /// Endpoint: POST /proxy/protect/integration/v1/cameras/{id}/rtsps-stream
 #[derive(Debug, Clone)]
 pub struct CreateRtspsStream {
@@ -125,7 +130,8 @@ impl Endpoint for CreateRtspsStream {
     }
 }
 
-/// Remove provisioned RTSPS streams for the given qualities.
+/// Remove provisioned RTSPS streams for the given qualities (at least one).
+///
 /// Endpoint: DELETE /proxy/protect/integration/v1/cameras/{id}/rtsps-stream?qualities=...
 #[derive(Debug, Clone)]
 pub struct DeleteRtspsStream {
@@ -157,5 +163,51 @@ impl Endpoint for DeleteRtspsStream {
             .iter()
             .map(|q| ("qualities", q.as_str().to_string()))
             .collect()
+    }
+}
+
+/// Permanently disable a camera's microphone.
+///
+/// # Warning
+/// **This is irreversible.** It cannot be undone unless the camera is reset.
+/// For a change you can revert, set `mic_volume` with [`PatchCamera`] instead.
+///
+/// Endpoint: POST /proxy/protect/integration/v1/cameras/{id}/disable-mic-permanently
+#[derive(Debug, Clone)]
+pub struct DisableCameraMicPermanently {
+    pub camera_id: String,
+}
+
+impl DisableCameraMicPermanently {
+    pub fn new(camera_id: impl Into<String>) -> Self {
+        Self {
+            camera_id: camera_id.into(),
+        }
+    }
+}
+
+impl Endpoint for DisableCameraMicPermanently {
+    const PATH: &'static str = "cameras/{id}/disable-mic-permanently";
+    const METHOD: HttpMethod = HttpMethod::Post;
+    type Response = Camera;
+
+    fn build_path(&self) -> String {
+        format!(
+            "cameras/{}/disable-mic-permanently",
+            super::encode_id(&self.camera_id)
+        )
+    }
+}
+
+impl ProtectClient {
+    /// Permanently disable a camera's microphone.
+    ///
+    /// # Warning
+    /// **This is irreversible.** It cannot be undone unless the camera is
+    /// reset. For a change you can revert, set `mic_volume` with
+    /// [`patch_camera`](Self::patch_camera) instead.
+    pub async fn disable_camera_mic_permanently(&self, camera_id: &str) -> Result<Camera> {
+        self.execute(&DisableCameraMicPermanently::new(camera_id))
+            .await
     }
 }

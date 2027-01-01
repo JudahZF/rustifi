@@ -154,7 +154,7 @@ where
         request = request.json(&body);
     }
 
-    let response = request.send().await?;
+    let response = request.send().await.map_err(without_query)?;
 
     if !response.status().is_success() {
         // Preserve the error body — controllers return JSON describing the
@@ -163,11 +163,12 @@ where
         let body = response
             .text()
             .await
+            .map_err(without_query)
             .unwrap_or_else(|e| format!("<failed to read error body: {e}>"));
         return Err(Error::Api { status, body });
     }
 
-    let body = response.text().await?;
+    let body = response.text().await.map_err(without_query)?;
     // Some endpoints (e.g. DELETE) return an empty body; deserialize it as null
     // so responses typed as Option<_> or () succeed.
     let effective_body = if body.trim().is_empty() {
@@ -175,9 +176,27 @@ where
     } else {
         &body
     };
-    let response_data = serde_json::from_str::<E::Response>(effective_body)
-        .map_err(|e| Error::Parse(format!("{e}\nResponse body: {body}")))?;
-    Ok(response_data)
+    serde_json::from_str(effective_body).map_err(|e| parse_error(&e, E::PATH))
+}
+
+/// Describe a parse failure without the response or the value that caused it:
+/// both can hold passwords and stream URLs.
+pub(crate) fn parse_error(error: &serde_json::Error, source: &str) -> Error {
+    let message = error.to_string();
+    // serde quotes the offending value before ", expected".
+    let message = message
+        .rfind(", expected ")
+        .map_or(message.as_str(), |i| &message[i + 2..]);
+    Error::Parse(format!("{message} (in {source})"))
+}
+
+/// Drop the query from an error's URL: filters can hold secrets such as
+/// voucher codes.
+fn without_query(mut error: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = error.url_mut() {
+        url.set_query(None);
+    }
+    error
 }
 
 impl From<HttpMethod> for reqwest::Method {

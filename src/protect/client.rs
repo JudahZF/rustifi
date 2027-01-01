@@ -109,6 +109,10 @@ impl ProtectClient {
         &self.api_key
     }
 
+    pub(crate) fn http(&self) -> &Client {
+        &self.http
+    }
+
     pub(crate) fn tls_config(&self) -> Arc<ClientConfig> {
         Arc::clone(&self.tls)
     }
@@ -141,6 +145,26 @@ impl ProtectClient {
     /// [`Endpoint`] trait models JSON responses only; if more binary endpoints
     /// are added later, a `RawEndpoint` trait may replace this.
     pub async fn snapshot(&self, camera_id: &str, high_quality: bool) -> Result<Vec<u8>> {
+        self.fetch_snapshot(camera_id, &[("highQuality", high_quality.to_string())])
+            .await
+    }
+
+    /// Fetch a JPEG snapshot from the package camera of a doorbell.
+    /// Endpoint: GET /proxy/protect/integration/v1/cameras/{id}/snapshot?channel=package
+    ///
+    /// Only for cameras that have a package camera.
+    pub async fn package_snapshot(&self, camera_id: &str, high_quality: bool) -> Result<Vec<u8>> {
+        self.fetch_snapshot(
+            camera_id,
+            &[
+                ("highQuality", high_quality.to_string()),
+                ("channel", "package".to_owned()),
+            ],
+        )
+        .await
+    }
+
+    async fn fetch_snapshot(&self, camera_id: &str, query: &[(&str, String)]) -> Result<Vec<u8>> {
         let url = format!(
             "{}/{}/cameras/{}/snapshot",
             self.base_url,
@@ -155,7 +179,7 @@ impl ProtectClient {
                 "X-API-Key",
                 self.api_key.parse::<reqwest::header::HeaderValue>()?,
             )
-            .query(&[("highQuality", high_quality.to_string())])
+            .query(query)
             .send()
             .await?;
 

@@ -23,7 +23,8 @@
 
 use crate::error::{Error, Result};
 use crate::protect::client::{ProtectClient, PROTECT_BASE_PATH};
-use crate::protect::models::{DeviceUpdate, ProtectEvent, WsMessage};
+use crate::protect::models::event::ModelUpdate;
+use crate::protect::models::{DeviceUpdate, ModelKey, ProtectEvent, WsMessage};
 use futures::stream::Stream;
 use std::marker::PhantomData;
 use std::pin::Pin;
@@ -41,6 +42,9 @@ pub type ProtectEventStream = TypedWsStream<ProtectEvent>;
 
 /// Stream of partial device updates from `/subscribe/devices`.
 pub type DeviceUpdateStream = TypedWsStream<DeviceUpdate>;
+
+/// Stream of changes to selected models from `/subscribe/updates`.
+pub type ModelUpdateStream = TypedWsStream<ModelUpdate>;
 
 /// A WebSocket connection yielding typed `{"type": ..., "item": ...}` frames.
 ///
@@ -84,7 +88,7 @@ where
                 }
                 Poll::Ready(Some(Ok(Message::Text(text)))) => {
                     let parsed = serde_json::from_str::<WsMessage<T>>(text.as_str())
-                        .map_err(|e| Error::Parse(format!("{e}\nFrame: {text}")));
+                        .map_err(|e| crate::transport::parse_error(&e, "WebSocket frame"));
                     return Poll::Ready(Some(parsed));
                 }
                 Poll::Ready(Some(Ok(Message::Close(frame)))) => {
@@ -153,8 +157,8 @@ async fn connect<T>(client: &ProtectClient, endpoint: &str) -> Result<TypedWsStr
 }
 
 impl ProtectClient {
-    /// Subscribe to live motion, smart-detection, doorbell, and connectivity
-    /// events.
+    /// Subscribe to live Protect events, such as motion, smart detections,
+    /// doorbell rings, and sensor alarms.
     /// Endpoint: WSS /proxy/protect/integration/v1/subscribe/events
     ///
     /// See the [module docs](self) for the reconnect idiom.
@@ -168,5 +172,49 @@ impl ProtectClient {
     /// See the [module docs](self) for the reconnect idiom.
     pub async fn subscribe_device_updates(&self) -> Result<DeviceUpdateStream> {
         connect(self, "subscribe/devices").await
+    }
+
+    /// Subscribe to live changes of the selected models.
+    /// Endpoint: WSS /proxy/protect/integration/v1/subscribe/updates
+    ///
+    /// Unlike the other subscriptions, one stream can carry both devices and
+    /// events. See the [module docs](self) for the reconnect idiom.
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidState`] without connecting if `model_keys` is
+    /// empty or contains a model this subscription does not support (see
+    /// [`ModelKey::subscription_key`]).
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use futures::StreamExt;
+    /// use rustifi::protect::models::ModelKey;
+    ///
+    /// # async fn run(client: rustifi::protect::ProtectClient) -> rustifi::Result<()> {
+    /// let mut updates = client
+    ///     .subscribe_updates(&[ModelKey::Camera, ModelKey::Event])
+    ///     .await?;
+    /// while let Some(message) = updates.next().await {
+    ///     println!("{:?}", message?);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn subscribe_updates(&self, model_keys: &[ModelKey]) -> Result<ModelUpdateStream> {
+        if model_keys.is_empty() {
+            return Err(Error::InvalidState(
+                "subscribe_updates needs at least one model key".to_owned(),
+            ));
+        }
+        let keys = model_keys
+            .iter()
+            .map(|key| {
+                key.subscription_key().ok_or_else(|| {
+                    Error::InvalidState(format!("cannot subscribe to updates of {key:?}"))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?
+            .join(",");
+        connect(self, &format!("subscribe/updates?modelKeys={keys}")).await
     }
 }

@@ -11,8 +11,15 @@ pub struct Viewer {
     pub model_key: ModelKey,
     #[serde(default)]
     pub state: ProtectDeviceState,
-    #[serde(default)]
+    /// Device name, empty if the console reports null.
+    #[serde(default, deserialize_with = "super::de::null_to_default")]
     pub name: String,
+    /// Model name reported by Protect.
+    #[serde(default, rename = "type")]
+    pub type_field: Option<String>,
+    /// Stable device GUID, when known.
+    #[serde(default)]
+    pub guid: Option<String>,
     #[serde(default)]
     pub mac: Option<MacAddress>,
     #[serde(default)]
@@ -22,14 +29,18 @@ pub struct Viewer {
     /// ID of the liveview currently shown on this viewer.
     #[serde(default)]
     pub liveview: Option<String>,
+    /// Maximum number of simultaneous streams.
+    #[serde(default)]
+    pub stream_limit: Option<u64>,
 }
 
 /// Partial update body for `PATCH /viewers/{id}`.
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct ViewerPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Liveview ID to display, or `Some(None)` to clear it.
+    #[allow(clippy::option_option)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub liveview: Option<String>,
+    pub liveview: Option<Option<String>>,
 }

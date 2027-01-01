@@ -184,3 +184,23 @@ async fn test_meta_info() {
     let info = client_for(&server).meta_info().await.unwrap();
     assert_eq!(info.application_version, "6.2.88");
 }
+
+#[tokio::test]
+async fn test_package_snapshot_selects_the_package_channel() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/proxy/protect/integration/v1/cameras/cam1/snapshot"))
+        .and(header("X-API-Key", "test-api-key"))
+        .and(query_param("channel", "package"))
+        .and(query_param("highQuality", "false"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0xFF, 0xD8]))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let jpeg = client_for(&server)
+        .package_snapshot("cam1", false)
+        .await
+        .unwrap();
+    assert_eq!(jpeg, vec![0xFF, 0xD8]);
+}
