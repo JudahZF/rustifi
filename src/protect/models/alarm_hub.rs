@@ -464,10 +464,11 @@ pub struct AlarmHubPatch {
     pub name: Option<String>,
 }
 
-/// Optional settings for triggering an alarm hub output.
+/// How to trigger an alarm hub output.
 ///
-/// The default value toggles the output.
-#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+/// There is no default, because leaving out `enable` toggles the output even
+/// when `duration` is set.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AlarmHubOutputTrigger {
     /// `true` turns the output on, `false` turns it off, `None` toggles it.

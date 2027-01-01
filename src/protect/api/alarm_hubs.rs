@@ -130,7 +130,7 @@ impl ProtectClient {
         self.execute(&PatchAlarmHub::new(id, patch)).await
     }
 
-    /// Turn an alarm hub output on or off. The default `trigger` toggles it.
+    /// Turn an alarm hub output on or off, or toggle it.
     pub async fn trigger_alarm_hub_output(
         &self,
         id: &str,

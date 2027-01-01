@@ -177,7 +177,7 @@ pub enum RelayOutputActivation {
     Toggle,
     /// Turn the output on.
     On {
-        /// Turn it off again after this many milliseconds.
+        /// Turn it off again after this many milliseconds. 0 leaves it on.
         pulse_duration: Option<u64>,
     },
     /// Turn the output off.

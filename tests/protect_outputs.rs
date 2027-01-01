@@ -26,6 +26,11 @@ use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const BASE: &str = "/proxy/protect/integration/v1";
+const TOGGLE_HUB_OUTPUT: AlarmHubOutputTrigger = AlarmHubOutputTrigger {
+    enable: None,
+    delay: None,
+    duration: None,
+};
 
 fn client_for(server: &MockServer) -> ProtectClient {
     ProtectClient::new(server.uri(), "test-api-key").unwrap()
@@ -432,7 +437,7 @@ async fn test_output_503_is_an_api_error() {
         .await;
     assert!(matches!(relay, Err(Error::Api { status: 503, .. })));
     let hub = client
-        .trigger_alarm_hub_output("h", 0, AlarmHubOutputTrigger::default())
+        .trigger_alarm_hub_output("h", 0, TOGGLE_HUB_OUTPUT)
         .await;
     assert!(matches!(hub, Err(Error::Api { status: 503, .. })));
 }
@@ -681,7 +686,7 @@ async fn test_trigger_alarm_hub_output() {
         .await
         .unwrap();
     client
-        .trigger_alarm_hub_output("h", 0, AlarmHubOutputTrigger::default())
+        .trigger_alarm_hub_output("h", 0, TOGGLE_HUB_OUTPUT)
         .await
         .unwrap();
 }
