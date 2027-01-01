@@ -251,7 +251,10 @@ fn wifi_overview_keeps_network_references_and_redacts_key_debug() {
     .unwrap();
     assert_eq!(overview.metadata.unwrap().origin, Origin::Orchestrated);
     assert_eq!(
-        overview.preshared_key_network_ids.unwrap(),
+        overview
+            .security_configuration
+            .preshared_key_network_ids
+            .unwrap(),
         [
             WifiNetworkReference::Native,
             WifiNetworkReference::Specific {
@@ -274,7 +277,22 @@ fn wifi_overview_keeps_network_references_and_redacts_key_debug() {
 fn wifi_request() -> WifiBroadcastRequest {
     WifiBroadcastRequest::new(
         "Test",
-        WifiSecurityConfiguration::wpa2_personal("secret passphrase"),
+        WifiSecurityConfiguration::Wpa2Personal {
+            passphrase: Some("secret passphrase".into()),
+            preshared_keys: None,
+            pmf_mode: None,
+            fast_roaming_enabled: None,
+            group_rekey_interval_seconds: None,
+            radius_configuration: Some(WifiNonEnterpriseRadiusConfiguration {
+                profile_id: "r".into(),
+                nas_id: RadiusNasId::Derived {
+                    source: NasIdSource::Bssid,
+                },
+                mac_authentication_configuration: RadiusMacAuthentication {
+                    mac_address_format: MacAddressFormat::UppercaseDashSeparated,
+                },
+            }),
+        },
     )
     .basic_data_rate_kbps_by_frequency_ghz(WifiBasicDataRates {
         ghz_2_4: 2000,
@@ -331,15 +349,6 @@ fn wifi_request() -> WifiBroadcastRequest {
         ghz_5: 2,
         ghz_6: 1,
     })
-    .non_enterprise_radius_configuration(WifiNonEnterpriseRadiusConfiguration {
-        profile_id: "r".into(),
-        nas_id: RadiusNasId::Derived {
-            source: NasIdSource::Bssid,
-        },
-        mac_authentication_configuration: RadiusMacAuthentication {
-            mac_address_format: MacAddressFormat::UppercaseDashSeparated,
-        },
-    })
 }
 
 #[tokio::test]
@@ -387,8 +396,8 @@ async fn wifi_optional_settings_round_trip_and_delete_can_force() {
         .data;
     assert!(!format!("{details:?}").contains("secret passphrase"));
     assert_eq!(
-        details.non_enterprise_radius_configuration,
-        request.non_enterprise_radius_configuration
+        details.security_configuration,
+        request.security_configuration
     );
     assert_eq!(
         details.mdns_proxy_configuration,
@@ -442,10 +451,15 @@ fn numeric_enums_accept_the_spec_strings_and_emit_integers() {
 #[test]
 fn iot_broadcasts_reject_standard_only_options() {
     use rustifi::models::wifi::WifiBroadcastKind;
-    let request =
-        WifiBroadcastRequest::new("Test", WifiSecurityConfiguration::Open { encryption: None })
-            .kind(WifiBroadcastKind::IotOptimized)
-            .hotspot_configuration(WifiHotspotConfiguration::Passpoint);
+    let request = WifiBroadcastRequest::new(
+        "Test",
+        WifiSecurityConfiguration::Open {
+            encryption: None,
+            radius_configuration: None,
+        },
+    )
+    .kind(WifiBroadcastKind::IotOptimized)
+    .hotspot_configuration(WifiHotspotConfiguration::Passpoint);
     assert!(CreateWifiBroadcast::new("s", request)
         .request_body()
         .is_err());
@@ -481,6 +495,7 @@ fn conflicting_wifi_options_are_rejected() {
         pmf_mode: None,
         fast_roaming_enabled: None,
         group_rekey_interval_seconds: rekey,
+        radius_configuration: None,
     };
     let iot = |rekey| {
         WifiBroadcastRequest::new("Test", wpa2(rekey)).kind(WifiBroadcastKind::IotOptimized)

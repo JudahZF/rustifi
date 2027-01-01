@@ -5,7 +5,7 @@ use crate::models::wifi::{
     WifiBroadcast, WifiBroadcastDetails, WifiBroadcastKind, WifiClientFilteringPolicy,
     WifiDnsAssistance, WifiDtimPeriods, WifiHandoffSuggestions, WifiHotspotConfiguration,
     WifiMdnsProxyConfiguration, WifiMulticastFilteringPolicy, WifiNetworkReference,
-    WifiNonEnterpriseRadiusConfiguration, WifiSecurityConfiguration,
+    WifiSecurityConfiguration,
 };
 use crate::response::{DeleteResponse, MutationResponse, SiteResponse};
 use serde::Serialize;
@@ -86,7 +86,7 @@ impl Endpoint for GetWifiBroadcast {
 // The bools are independent API flags, not states.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Serialize, PartialEq, Eq)]
-#[serde(remote = "Self", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct WifiBroadcastRequest {
     /// The SSID.
     pub name: String,
@@ -142,9 +142,6 @@ pub struct WifiBroadcastRequest {
     /// Select the hotspot mode for standard broadcasts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hotspot_configuration: Option<WifiHotspotConfiguration>,
-    /// Configure RADIUS MAC authentication on open or personal broadcasts.
-    #[serde(skip)]
-    pub non_enterprise_radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -159,8 +156,9 @@ impl std::fmt::Debug for WifiBroadcastRequest {
     }
 }
 
-impl Serialize for WifiBroadcastRequest {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl WifiBroadcastRequest {
+    /// Serialize the request, rejecting option combinations that the API refuses.
+    fn to_body(&self) -> Result<Value, serde_json::Error> {
         use serde::ser::Error as _;
 
         if matches!(self.kind, WifiBroadcastKind::IotOptimized)
@@ -169,12 +167,12 @@ impl Serialize for WifiBroadcastRequest {
                 || self.handoff_suggestions_configuration.is_some()
                 || self.hotspot_configuration.is_some())
         {
-            return Err(S::Error::custom("DNS assistance, DTIM overrides, handoff suggestions and hotspots require a standard WiFi broadcast"));
+            return Err(serde_json::Error::custom("DNS assistance, DTIM overrides, handoff suggestions and hotspots require a standard WiFi broadcast"));
         }
         if matches!(self.kind, WifiBroadcastKind::IotOptimized)
             && self.security_configuration.has_standard_only_options()
         {
-            return Err(S::Error::custom(
+            return Err(serde_json::Error::custom(
                 "PMF, fast roaming and group rekeying require a standard WiFi broadcast",
             ));
         }
@@ -183,33 +181,13 @@ impl Serialize for WifiBroadcastRequest {
                 .dtim_period_by_frequency_ghz_override
                 .is_some_and(|periods| periods.ghz_2_4 != 3)
         {
-            return Err(S::Error::custom(
+            return Err(serde_json::Error::custom(
                 "the 2.4 GHz DTIM period must be 3 while it is locked to 3",
             ));
         }
-        let Some(radius) = &self.non_enterprise_radius_configuration else {
-            return Self::serialize(self, serializer);
-        };
-        if !self.security_configuration.supports_mac_radius() {
-            return Err(S::Error::custom(
-                "enterprise WiFi already includes a RADIUS configuration",
-            ));
-        }
-        let mut value =
-            Self::serialize(self, serde_json::value::Serializer).map_err(S::Error::custom)?;
-        let security = value
-            .get_mut("securityConfiguration")
-            .and_then(Value::as_object_mut)
-            .ok_or_else(|| S::Error::custom("expected a WiFi security configuration"))?;
-        security.insert(
-            "radiusConfiguration".into(),
-            serde_json::to_value(radius).map_err(S::Error::custom)?,
-        );
-        value.serialize(serializer)
+        serde_json::to_value(self)
     }
-}
 
-impl WifiBroadcastRequest {
     /// Start a `STANDARD`, enabled broadcast with the given SSID and security.
     pub fn new(name: impl Into<String>, security_configuration: WifiSecurityConfiguration) -> Self {
         Self {
@@ -234,7 +212,6 @@ impl WifiBroadcastRequest {
             dtim_period_by_frequency_ghz_override: None,
             handoff_suggestions_configuration: None,
             hotspot_configuration: None,
-            non_enterprise_radius_configuration: None,
             extra: Map::new(),
         }
     }
@@ -373,16 +350,6 @@ impl WifiBroadcastRequest {
         self
     }
 
-    /// Configure RADIUS MAC authentication on open or personal broadcasts.
-    #[must_use]
-    pub fn non_enterprise_radius_configuration(
-        mut self,
-        value: WifiNonEnterpriseRadiusConfiguration,
-    ) -> Self {
-        self.non_enterprise_radius_configuration = Some(value);
-        self
-    }
-
     /// Add a top-level field that this crate does not model.
     #[must_use]
     pub fn extra_field(mut self, key: impl Into<String>, value: Value) -> Self {
@@ -418,7 +385,7 @@ impl Endpoint for CreateWifiBroadcast {
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(&self.request)?))
+        self.request.to_body().map(Some)
     }
 }
 
@@ -459,7 +426,7 @@ impl Endpoint for UpdateWifiBroadcast {
     }
 
     fn request_body(&self) -> Result<Option<Value>, serde_json::Error> {
-        Ok(Some(serde_json::to_value(&self.request)?))
+        self.request.to_body().map(Some)
     }
 }
 

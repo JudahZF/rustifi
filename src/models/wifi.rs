@@ -141,9 +141,13 @@ impl Default for StandardWifiSettings {
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum WifiSecurityConfiguration {
     /// No passphrase. `encryption: None` is plain open with no encryption.
+    #[serde(rename_all = "camelCase")]
     Open {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         encryption: Option<OpenEncryption>,
+        /// RADIUS MAC authentication.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
     },
     /// WPA2 with a passphrase or per-network preshared keys.
     #[serde(rename_all = "camelCase")]
@@ -159,6 +163,9 @@ pub enum WifiSecurityConfiguration {
         /// 1 to 86400. `None` disables group rekeying.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group_rekey_interval_seconds: Option<u32>,
+        /// RADIUS MAC authentication.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
     },
     /// WPA2/WPA3 transition mode.
     #[serde(rename_all = "camelCase")]
@@ -172,6 +179,9 @@ pub enum WifiSecurityConfiguration {
         fast_roaming_enabled: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group_rekey_interval_seconds: Option<u32>,
+        /// RADIUS MAC authentication.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
     },
     #[serde(rename_all = "camelCase")]
     Wpa3Personal {
@@ -181,6 +191,9 @@ pub enum WifiSecurityConfiguration {
         fast_roaming_enabled: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group_rekey_interval_seconds: Option<u32>,
+        /// RADIUS MAC authentication.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
     },
     #[serde(rename_all = "camelCase")]
     Wpa2Enterprise {
@@ -281,16 +294,6 @@ impl WifiSecurityConfiguration {
         pmf_mode || fast_roaming == Some(true) || group_rekey.is_some()
     }
 
-    pub(crate) fn supports_mac_radius(&self) -> bool {
-        matches!(
-            self,
-            Self::Open { .. }
-                | Self::Wpa2Personal { .. }
-                | Self::Wpa2Wpa3Personal { .. }
-                | Self::Wpa3Personal { .. }
-        )
-    }
-
     /// WPA2 Personal with one passphrase and default options.
     pub fn wpa2_personal(passphrase: impl Into<String>) -> Self {
         Self::Wpa2Personal {
@@ -299,6 +302,7 @@ impl WifiSecurityConfiguration {
             pmf_mode: None,
             fast_roaming_enabled: None,
             group_rekey_interval_seconds: None,
+            radius_configuration: None,
         }
     }
 }
@@ -418,17 +422,21 @@ pub enum MacAddressFormat {
 }
 
 /// Security summary in a broadcast overview.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WifiSecurityOverview {
     #[serde(rename = "type")]
     pub security_type: WifiSecurity,
+    /// Networks of the preshared keys. Set for `WPA2_PERSONAL` only.
+    #[serde(default)]
+    pub preshared_key_network_ids: Option<Vec<WifiNetworkReference>>,
 }
 
 /// WiFi broadcast (SSID) overview, as returned by the list endpoint.
 ///
 /// `name` is the SSID.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(remote = "Self", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct WifiBroadcast {
     pub id: String,
     pub name: String,
@@ -450,9 +458,6 @@ pub struct WifiBroadcast {
     /// Select the hotspot mode for standard broadcasts.
     #[serde(default)]
     pub hotspot_configuration: Option<WifiHotspotConfiguration>,
-    /// Network references from WPA2 Personal security overviews.
-    #[serde(skip)]
-    pub preshared_key_network_ids: Option<Vec<WifiNetworkReference>>,
 }
 
 /// Full WiFi broadcast configuration, as returned by get, create, and update.
@@ -461,7 +466,7 @@ pub struct WifiBroadcast {
 // The bools are independent API flags, not states.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(remote = "Self", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct WifiBroadcastDetails {
     pub id: String,
     pub name: String,
@@ -514,35 +519,6 @@ pub struct WifiBroadcastDetails {
     /// Select the hotspot mode for standard broadcasts.
     #[serde(default)]
     pub hotspot_configuration: Option<WifiHotspotConfiguration>,
-    /// Configure RADIUS MAC authentication on open or personal broadcasts.
-    #[serde(skip)]
-    pub non_enterprise_radius_configuration: Option<WifiNonEnterpriseRadiusConfiguration>,
-}
-
-// Retain WifiSecurityOverview's Copy implementation and the existing public
-// security enum constructors while exposing additional nested response fields.
-impl<'de> Deserialize<'de> for WifiBroadcast {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        let mut broadcast = Self::deserialize(&value).map_err(D::Error::custom)?;
-        broadcast.preshared_key_network_ids =
-            Option::deserialize(&value["securityConfiguration"]["presharedKeyNetworkIds"])
-                .map_err(D::Error::custom)?;
-        Ok(broadcast)
-    }
-}
-
-impl<'de> Deserialize<'de> for WifiBroadcastDetails {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        let mut details = Self::deserialize(&value).map_err(D::Error::custom)?;
-        if details.security_configuration.supports_mac_radius() {
-            details.non_enterprise_radius_configuration =
-                Option::deserialize(&value["securityConfiguration"]["radiusConfiguration"])
-                    .map_err(D::Error::custom)?;
-        }
-        Ok(details)
-    }
 }
 
 /// RADIUS for an open or personal broadcast. MAC authentication is mandatory.
