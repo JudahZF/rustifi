@@ -3,7 +3,7 @@
 use rustifi::{
     api::{
         acl::{AclAction, AclRuleKind, AclRuleRequest, CreateAclRule, GetAclRules},
-        clients::{GetClientConnection, GetClientConnections, GetClients},
+        clients::{GetClient, GetClients},
         devices::GetDeviceDetails,
         dns::GetDnsPolicies,
         resources::{
@@ -16,7 +16,6 @@ use rustifi::{
         Endpoint,
     },
     models::{
-        client::ConnectionType,
         device_details::{TxPowerMode, WirelessStandard},
         wifi::{
             BroadcastingDeviceFilter, MacAddressFormat, NasIdSource, RadiusMacAuthentication,
@@ -27,7 +26,7 @@ use rustifi::{
             WifiNonEnterpriseRadiusConfiguration, WifiPresharedKey, WifiSecurityConfiguration,
             WifiTimeRange, WifiWeekday,
         },
-        Origin,
+        ClientType, Origin,
     },
     UnifiClient,
 };
@@ -66,7 +65,6 @@ fn list_queries_preserve_paths_and_do_not_repeat_parameters() {
     check!(GetSites);
     check!(GetAclRules::new("s"));
     check!(GetClients::with_pagination("s", 1, 3));
-    check!(GetClientConnections::new("s"));
     check!(GetDnsPolicies::new("s"));
     check!(GetVpnServers::new("s"));
     check!(GetVpnTunnels::new("s"));
@@ -122,14 +120,14 @@ fn vpn_types_and_derived_metadata_decode() {
 }
 
 #[tokio::test]
-async fn connections_include_remote_types_and_guest_details() {
+async fn clients_include_remote_types_ipv6_and_guest_details() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/integration/v1/sites/s/clients"))
         .and(query_param("filter", "access.type.eq('DEFAULT')"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": [
-                {"id":"a","type":"VPN","name":"Alice","access":{"type":"DEFAULT"}},
+                {"id":"a","type":"VPN","name":"Alice","ipAddress":"fd00::1","access":{"type":"DEFAULT"}},
                 {"id":"b","type":"TELEPORT","name":"Bob","access":{"type":"DEFAULT"}},
                 {"id":"c","type":"FUTURE","name":"Cat","access":{"type":"DEFAULT"}}
             ],
@@ -151,20 +149,20 @@ async fn connections_include_remote_types_and_guest_details() {
         .await;
     let client = client(&server);
     let connections = client
-        .execute(&GetClientConnections::new("s").filter("access.type.eq('DEFAULT')"))
+        .execute(&GetClients::new("s").filter("access.type.eq('DEFAULT')"))
         .await
         .unwrap();
-    assert_eq!(connections.data[0].client_type, ConnectionType::Vpn);
-    assert_eq!(connections.data[1].client_type, ConnectionType::Teleport);
-    assert_eq!(connections.data[2].client_type, ConnectionType::Unknown);
-    let guest = client
-        .execute(&GetClientConnection::new("s", "d"))
-        .await
-        .unwrap();
+    assert_eq!(connections.data[0].client_type, ClientType::Vpn);
+    let ip = connections.data[0].ip_address.as_ref().unwrap();
+    assert_eq!(ip.to_string(), "fd00::1");
+    assert_eq!(connections.data[1].client_type, ClientType::Teleport);
+    assert_eq!(connections.data[2].client_type, ClientType::Unknown);
+    let guest = client.execute(&GetClient::new("s", "d")).await.unwrap();
     assert_eq!(guest.mac_address.unwrap().as_str(), "aa:bb:cc:dd:ee:ff");
-    assert_eq!(guest.access.authorized, Some(true));
+    let access = guest.access.unwrap();
+    assert_eq!(access.authorized, Some(true));
     assert_eq!(
-        guest.access.authorization.unwrap().data_usage_limit_mbytes,
+        access.authorization.unwrap().data_usage_limit_mbytes,
         Some(300)
     );
 }
@@ -204,7 +202,7 @@ async fn device_details_include_local_lags_and_ha_low_radios() {
 }
 
 #[tokio::test]
-async fn legacy_acl_index_is_opt_in() {
+async fn acl_rules_are_created() {
     let server = MockServer::start().await;
     let request = AclRuleRequest::new(
         "allow",
@@ -215,14 +213,10 @@ async fn legacy_acl_index_is_opt_in() {
             protocol_filter: None,
         },
     );
-    assert!(serde_json::to_value(&request)
-        .unwrap()
-        .get("index")
-        .is_none());
     Mock::given(method("POST"))
         .and(path("/integration/v1/sites/s/acl-rules"))
         .and(body_json(
-            json!({"name":"allow","enabled":true,"action":"ALLOW","type":"IPV4","index":3}),
+            json!({"name":"allow","enabled":true,"action":"ALLOW","type":"IPV4"}),
         ))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({
             "name":"allow","enabled":true,"action":"ALLOW","type":"IPV4","index":0,
@@ -231,7 +225,7 @@ async fn legacy_acl_index_is_opt_in() {
         .mount(&server)
         .await;
     let result = client(&server)
-        .execute(&CreateAclRule::new("s", request.index(3)))
+        .execute(&CreateAclRule::new("s", request))
         .await
         .unwrap();
     assert_eq!(result.data.index, 0);
@@ -483,34 +477,22 @@ fn guest_limit_builders_preserve_wire_units() {
 
 #[test]
 fn conflicting_wifi_options_are_rejected() {
-    use rustifi::models::wifi::{WifiBroadcastKind, WifiDtimPeriods};
     let is_ok = |request| {
         CreateWifiBroadcast::new("s", request)
             .request_body()
             .is_ok()
     };
-    let wpa2 = |rekey| WifiSecurityConfiguration::Wpa2Personal {
-        passphrase: Some("password123".into()),
-        preshared_keys: None,
-        pmf_mode: None,
-        fast_roaming_enabled: None,
-        group_rekey_interval_seconds: rekey,
-        radius_configuration: None,
-    };
-    let iot = |rekey| {
-        WifiBroadcastRequest::new("Test", wpa2(rekey)).kind(WifiBroadcastKind::IotOptimized)
-    };
-    assert!(is_ok(iot(None)));
-    assert!(!is_ok(iot(Some(3600))));
-
     let locked = |ghz_2_4| {
-        WifiBroadcastRequest::new("Test", wpa2(None))
-            .dtim_period_2g_locked_to_3(true)
-            .dtim_period_by_frequency_ghz_override(WifiDtimPeriods {
-                ghz_2_4,
-                ghz_5: 3,
-                ghz_6: 3,
-            })
+        WifiBroadcastRequest::new(
+            "Test",
+            WifiSecurityConfiguration::wpa2_personal("password123"),
+        )
+        .dtim_period_2g_locked_to_3(true)
+        .dtim_period_by_frequency_ghz_override(WifiDtimPeriods {
+            ghz_2_4,
+            ghz_5: 3,
+            ghz_6: 3,
+        })
     };
     assert!(is_ok(locked(3)));
     assert!(!is_ok(locked(1)));

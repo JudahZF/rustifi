@@ -14,9 +14,12 @@ fn make_client(
         client_type,
         name: Some(format!("Client {id}")),
         connected_at: Some("2024-01-01T12:00:00Z".to_string()),
-        ip_address: None,
-        access: access_type.map(|t| ClientAccess { access_type: t }),
+        access: access_type.map(|t| ClientAccess {
+            access_type: t,
+            ..Default::default()
+        }),
         uplink_device_id: device_id.map(String::from),
+        ..Default::default()
     }
 }
 

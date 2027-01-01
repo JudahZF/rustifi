@@ -1,7 +1,8 @@
+use crate::api::devices::page_params;
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::guest::{HotspotGuest, PersonalWifiPassword};
-use crate::response::SiteResponse;
+use crate::response::{DeleteResponse, SiteResponse};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -67,17 +68,7 @@ impl Endpoint for GetHotspotGuests {
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        let mut params = vec![];
-        if let Some(offset) = self.offset {
-            params.push(("offset", offset.to_string()));
-        }
-        if let Some(limit) = self.limit {
-            params.push(("limit", limit.to_string()));
-        }
-        if let Some(filter) = &self.filter {
-            params.push(("filter", filter.clone()));
-        }
-        params
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -253,7 +244,7 @@ impl RevokePersonalWifiPassword {
 impl Endpoint for RevokePersonalWifiPassword {
     const PATH: &'static str = "sites/{site_id}/hotspot/guests/{guest_id}/personal-wifi-password";
     const METHOD: HttpMethod = HttpMethod::Delete;
-    type Response = Option<Value>;
+    type Response = DeleteResponse;
 
     fn build_path(&self) -> String {
         password_path(&self.site_id, &self.guest_id)

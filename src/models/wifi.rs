@@ -250,50 +250,6 @@ impl std::fmt::Debug for WifiSecurityConfiguration {
 }
 
 impl WifiSecurityConfiguration {
-    /// Whether an option is set that `IOT_OPTIMIZED` broadcasts do not support.
-    pub(crate) fn has_standard_only_options(&self) -> bool {
-        let (pmf_mode, fast_roaming, group_rekey) = match self {
-            Self::Wpa2Personal {
-                pmf_mode,
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            }
-            | Self::Wpa2Enterprise {
-                pmf_mode,
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            } => (
-                pmf_mode.is_some(),
-                *fast_roaming_enabled,
-                *group_rekey_interval_seconds,
-            ),
-            Self::Wpa2Wpa3Personal {
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            }
-            | Self::Wpa3Personal {
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            }
-            | Self::Wpa2Wpa3Enterprise {
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            }
-            | Self::Wpa3Enterprise {
-                fast_roaming_enabled,
-                group_rekey_interval_seconds,
-                ..
-            } => (false, *fast_roaming_enabled, *group_rekey_interval_seconds),
-            _ => return false,
-        };
-        pmf_mode || fast_roaming == Some(true) || group_rekey.is_some()
-    }
-
     /// WPA2 Personal with one passphrase and default options.
     pub fn wpa2_personal(passphrase: impl Into<String>) -> Self {
         Self::Wpa2Personal {

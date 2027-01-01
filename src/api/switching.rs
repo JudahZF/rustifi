@@ -1,22 +1,8 @@
+use crate::api::devices::page_params;
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::switching::{Lag, McLagDomain, SwitchStack};
 use crate::response::SiteResponse;
-
-fn page_params(
-    offset: Option<usize>,
-    limit: Option<usize>,
-    filter: Option<&str>,
-) -> Vec<(&'static str, String)> {
-    [
-        ("offset", offset.map(|offset| offset.to_string())),
-        ("limit", limit.map(|limit| limit.to_string())),
-        ("filter", filter.map(str::to_owned)),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| Some((name, value?)))
-    .collect()
-}
 
 /// Fetch a page of the LAGs on a site.
 /// Endpoint: GET /v1/sites/{siteId}/switching/lags

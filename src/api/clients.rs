@@ -1,13 +1,11 @@
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
-use crate::models::client::ClientConnection;
 use crate::models::Client;
 use crate::response::SiteResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Fetch all clients for a specific site with optional pagination.
-/// Use [`GetClientConnections`] for VPN, Teleport, MAC and guest details.
 /// Endpoint: GET /v1/sites/{site_id}/clients
 ///
 /// Use `.filter()` with `id`, `type`, `macAddress`, `ipAddress`, `connectedAt`,
@@ -68,7 +66,6 @@ impl Endpoint for GetClients {
 }
 
 /// Fetch a specific client by ID within a site.
-/// Use [`GetClientConnection`] to include guest authorization details.
 /// Endpoint: GET /v1/sites/{site_id}/clients/{id}
 #[derive(Debug, Clone)]
 pub struct GetClient {
@@ -96,48 +93,6 @@ impl Endpoint for GetClient {
             encode_id(&self.site_id),
             encode_id(&self.id)
         )
-    }
-}
-
-/// List connection records with MAC addresses and guest access status.
-#[derive(Debug, Clone)]
-pub struct GetClientConnections(GetClients);
-
-impl GetClientConnections {
-    /// List local, VPN and Teleport clients on a site.
-    pub fn new(site_id: impl Into<String>) -> Self {
-        Self(GetClients::new(site_id))
-    }
-}
-
-impl Endpoint for GetClientConnections {
-    const PATH: &'static str = "sites/{site_id}/clients";
-    const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = SiteResponse<ClientConnection>;
-
-    fn build_path(&self) -> String {
-        self.0.build_path()
-    }
-}
-
-/// Fetch a connection including its guest authorization, when present.
-#[derive(Debug, Clone)]
-pub struct GetClientConnection(GetClient);
-
-impl GetClientConnection {
-    /// Fetch a single client connection within a site.
-    pub fn new(site_id: impl Into<String>, id: impl Into<String>) -> Self {
-        Self(GetClient::new(site_id, id))
-    }
-}
-
-impl Endpoint for GetClientConnection {
-    const PATH: &'static str = "sites/{site_id}/clients/{id}";
-    const METHOD: HttpMethod = HttpMethod::Get;
-    type Response = ClientConnection;
-
-    fn build_path(&self) -> String {
-        self.0.build_path()
     }
 }
 

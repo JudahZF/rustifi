@@ -169,13 +169,6 @@ impl WifiBroadcastRequest {
         {
             return Err(serde_json::Error::custom("DNS assistance, DTIM overrides, handoff suggestions and hotspots require a standard WiFi broadcast"));
         }
-        if matches!(self.kind, WifiBroadcastKind::IotOptimized)
-            && self.security_configuration.has_standard_only_options()
-        {
-            return Err(serde_json::Error::custom(
-                "PMF, fast roaming and group rekeying require a standard WiFi broadcast",
-            ));
-        }
         if self.dtim_period_2g_locked_to_3
             && self
                 .dtim_period_by_frequency_ghz_override

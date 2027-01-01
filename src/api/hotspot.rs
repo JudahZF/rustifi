@@ -1,3 +1,4 @@
+use crate::api::devices::page_params;
 use crate::api::encode_id;
 use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::models::voucher::Voucher;
@@ -81,17 +82,7 @@ impl Endpoint for GetVouchers {
     }
 
     fn query_params(&self) -> Vec<(&'static str, String)> {
-        let mut params = vec![];
-        if let Some(offset) = self.offset {
-            params.push(("offset", offset.to_string()));
-        }
-        if let Some(limit) = self.limit {
-            params.push(("limit", limit.to_string()));
-        }
-        if let Some(filter) = &self.filter {
-            params.push(("filter", filter.clone()));
-        }
-        params
+        page_params(self.offset, self.limit, self.filter.as_deref())
     }
 }
 
@@ -210,6 +201,7 @@ impl GenerateVouchersRequest {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratedVouchers {
+    #[serde(default)]
     pub vouchers: Vec<Voucher>,
 }
 

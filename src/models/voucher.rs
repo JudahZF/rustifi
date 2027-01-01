@@ -100,7 +100,9 @@ impl<'de> Deserialize<'de> for Voucher {
         Ok(Self {
             id: body.id,
             code: body.code,
-            used: body.used.unwrap_or_else(|| body.used_at.is_some()),
+            used: body.used.unwrap_or_else(|| {
+                body.used_at.is_some() || body.authorized_guest_count.is_some_and(|n| n > 0)
+            }),
             duration_minutes: body.duration_minutes,
             data_limit_mb: body.data_limit_mb,
             bandwidth_limit_down: body.bandwidth_limit_down,

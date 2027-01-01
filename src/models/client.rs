@@ -9,6 +9,10 @@ pub enum ClientType {
     Wired,
     #[serde(alias = "WIRELESS")]
     Wireless,
+    #[serde(alias = "VPN")]
+    Vpn,
+    #[serde(alias = "TELEPORT")]
+    Teleport,
     #[serde(other)]
     #[default]
     Unknown,
@@ -35,65 +39,12 @@ pub enum AccessType {
 pub struct ClientAccess {
     #[serde(default, rename = "type")]
     pub access_type: AccessType,
-}
-
-/// Connection types reported by the Network integration API.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ConnectionType {
-    Wired,
-    Wireless,
-    Vpn,
-    Teleport,
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-
-/// Access details for a local, VPN or Teleport connection.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct ConnectionAccess {
-    /// The access policy applied to the connection.
-    #[serde(rename = "type")]
-    pub access_type: AccessType,
     /// Whether a guest currently has network access.
     #[serde(default)]
     pub authorized: Option<bool>,
-    /// Available on the individual client detail endpoint.
+    /// Guest authorization. Only set when fetching a single client.
     #[serde(default)]
     pub authorization: Option<GuestAuthorization>,
-}
-
-/// Full integration API connection, including VPN and Teleport sessions.
-///
-/// Use [`GetClientConnections`](crate::api::clients::GetClientConnections) or
-/// [`GetClientConnection`](crate::api::clients::GetClientConnection) when the
-/// compact [`Client`] model used by the statistics helpers isn't sufficient.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientConnection {
-    /// Connection identifier.
-    pub id: String,
-    /// Controller display name.
-    pub name: String,
-    /// Local or remote connection type.
-    // The standalone Teleport detail schema omits the discriminator.
-    #[serde(default, rename = "type")]
-    pub client_type: ConnectionType,
-    /// Connection start time in ISO 8601 format.
-    #[serde(default)]
-    pub connected_at: Option<String>,
-    /// Address assigned to the connection.
-    #[serde(default)]
-    pub ip_address: Option<String>,
-    /// Hardware address for a local connection.
-    #[serde(default)]
-    pub mac_address: Option<MacAddress>,
-    /// Switch, gateway or access point for a local connection.
-    #[serde(default)]
-    pub uplink_device_id: Option<String>,
-    /// Current access and guest authorization.
-    pub access: ConnectionAccess,
 }
 
 /// Client from the new site-scoped API.
@@ -104,7 +55,7 @@ pub struct Client {
     /// Unique client identifier.
     pub id: String,
 
-    /// Type of connection (wired or wireless).
+    /// Type of connection.
     #[serde(default, rename = "type")]
     pub client_type: ClientType,
 
@@ -119,6 +70,10 @@ pub struct Client {
     /// IP address assigned to the client.
     #[serde(default)]
     pub ip_address: Option<IpAddress>,
+
+    /// MAC address. Not set for VPN and Teleport clients.
+    #[serde(default)]
+    pub mac_address: Option<MacAddress>,
 
     /// Access configuration (default, blocked, allowed, or guest).
     #[serde(default)]

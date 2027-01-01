@@ -66,7 +66,7 @@ impl DeviceClientStats {
         match client.client_type {
             ClientType::Wired => self.wired_clients += 1,
             ClientType::Wireless => self.wireless_clients += 1,
-            ClientType::Unknown => {}
+            ClientType::Vpn | ClientType::Teleport | ClientType::Unknown => {}
         }
 
         if client.is_guest() {
@@ -198,17 +198,16 @@ mod tests {
         Client {
             id: id.to_string(),
             client_type,
-            name: None,
-            connected_at: None,
-            ip_address: None,
             access: if is_guest {
                 Some(ClientAccess {
                     access_type: AccessType::Guest,
+                    ..Default::default()
                 })
             } else {
                 None
             },
             uplink_device_id: device_id.map(String::from),
+            ..Default::default()
         }
     }
 

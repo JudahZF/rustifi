@@ -123,11 +123,6 @@ impl crate::api::clients::GetClients {
 
 list_query!(@endpoint crate::api::clients::GetClients, crate::models::Client);
 list_query!(@filter crate::api::clients::GetClients);
-list_query!(
-    crate::api::clients::GetClientConnections,
-    crate::models::client::ClientConnection,
-    filter
-);
 list_query!(GetWans, Wan);
 list_query!(GetVpnServers, VpnServer, filter);
 list_query!(GetVpnTunnels, VpnTunnel, filter);

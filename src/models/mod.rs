@@ -27,10 +27,7 @@ pub mod wifi;
 #[cfg(feature = "unifi")]
 pub use access_point::APModel;
 #[cfg(feature = "unifi")]
-pub use client::{
-    AccessType, Client, ClientAccess, ClientConnection, ClientType, ConnectionAccess,
-    ConnectionType,
-};
+pub use client::{AccessType, Client, ClientAccess, ClientType};
 pub use common::{EntityMetadata, IpAddress, MacAddress, Origin, Timestamp};
 #[cfg(feature = "unifi")]
 pub use device::{Device, DeviceType};

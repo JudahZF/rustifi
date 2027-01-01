@@ -198,9 +198,6 @@ impl Endpoint for GetAclRule {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AclRuleRequest {
-    /// Legacy ordering hint. Ignored by current controllers.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub index: Option<u32>,
     pub name: String,
     pub action: AclAction,
     pub enabled: bool,
@@ -220,18 +217,10 @@ impl AclRuleRequest {
             name: name.into(),
             action,
             enabled: true,
-            index: None,
             rule,
             description: None,
             enforcing_device_filter: None,
         }
-    }
-
-    /// Send the deprecated index field for compatibility with older controllers.
-    #[must_use]
-    pub fn index(mut self, index: u32) -> Self {
-        self.index = Some(index);
-        self
     }
 
     /// Default: `true`.
