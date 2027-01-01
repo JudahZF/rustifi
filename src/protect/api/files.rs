@@ -2,6 +2,7 @@ use crate::api::endpoint::{Endpoint, HttpMethod};
 use crate::error::{Error, Result};
 use crate::protect::client::{ProtectClient, PROTECT_BASE_PATH};
 use crate::protect::models::file::{AssetFile, AssetFileType, AssetMimeType};
+use crate::transport::parse_error;
 use reqwest::header::{HeaderValue, CONTENT_TYPE};
 use std::collections::HashSet;
 
@@ -144,7 +145,7 @@ impl ProtectClient {
         }
 
         let body = response.text().await?;
-        serde_json::from_str(&body).map_err(|e| Error::Parse(format!("{e}\nResponse body: {body}")))
+        serde_json::from_str(&body).map_err(|e| parse_error(&e, GetFiles::PATH))
     }
 }
 

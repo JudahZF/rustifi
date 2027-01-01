@@ -88,7 +88,7 @@ where
                 }
                 Poll::Ready(Some(Ok(Message::Text(text)))) => {
                     let parsed = serde_json::from_str::<WsMessage<T>>(text.as_str())
-                        .map_err(|e| Error::Parse(format!("{e}\nFrame: {text}")));
+                        .map_err(|e| crate::transport::parse_error(&e, "WebSocket frame"));
                     return Poll::Ready(Some(parsed));
                 }
                 Poll::Ready(Some(Ok(Message::Close(frame)))) => {

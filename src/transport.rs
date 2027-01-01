@@ -163,6 +163,7 @@ where
         let body = response
             .text()
             .await
+            .map_err(without_query)
             .unwrap_or_else(|e| format!("<failed to read error body: {e}>"));
         return Err(Error::Api { status, body });
     }
@@ -175,10 +176,18 @@ where
     } else {
         &body
     };
-    let response_data = serde_json::from_str::<E::Response>(effective_body)
-        // Leave the body out: it can hold passwords and stream URLs.
-        .map_err(|e| Error::Parse(format!("{e} (response of {})", E::PATH)))?;
-    Ok(response_data)
+    serde_json::from_str(effective_body).map_err(|e| parse_error(&e, E::PATH))
+}
+
+/// Describe a parse failure without the response or the value that caused it:
+/// both can hold passwords and stream URLs.
+pub(crate) fn parse_error(error: &serde_json::Error, source: &str) -> Error {
+    let message = error.to_string();
+    // serde quotes the offending value before ", expected".
+    let message = message
+        .rfind(", expected ")
+        .map_or(message.as_str(), |i| &message[i + 2..]);
+    Error::Parse(format!("{message} (in {source})"))
 }
 
 /// Drop the query from an error's URL: filters can hold secrets such as
